@@ -3,28 +3,41 @@ import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
 
 // Provider for selected month/year for transaction costs view
-final transactionCostsMonthProvider = StateProvider<DateTime>((ref) {
-  return DateTime.now();
+// null means "All Time" (default)
+final transactionCostsMonthProvider = StateProvider<DateTime?>((ref) {
+  return null; // Default to "All Time"
 });
 
-// Provider for transaction costs in the selected month
+// Provider for transaction costs in the selected period
 final transactionCostsProvider = FutureProvider<List<Transaction>>((ref) async {
   final db = ref.watch(databaseProvider);
   final selectedMonth = ref.watch(transactionCostsMonthProvider);
 
-  // Get start and end of month
+  if (selectedMonth == null) {
+    // All time - get all transactions with fees
+    final allTransactions = await db.select(db.transactions).get();
+    return allTransactions.where((t) => t.fee > 0).toList();
+  }
+
+  // Specific month - get start and end of month
   final startDate = DateTime(selectedMonth.year, selectedMonth.month, 1);
   final endDate = DateTime(selectedMonth.year, selectedMonth.month + 1, 0, 23, 59, 59);
 
   return db.getTransactionCostsForPeriod(startDate, endDate);
 });
 
-// Provider for total fees in the selected month
+// Provider for total fees in the selected period
 final totalFeesProvider = FutureProvider<double>((ref) async {
   final db = ref.watch(databaseProvider);
   final selectedMonth = ref.watch(transactionCostsMonthProvider);
 
-  // Get start and end of month
+  if (selectedMonth == null) {
+    // All time - sum all transaction fees
+    final allTransactions = await db.select(db.transactions).get();
+    return allTransactions.fold<double>(0.0, (sum, t) => sum + t.fee);
+  }
+
+  // Specific month - get start and end of month
   final startDate = DateTime(selectedMonth.year, selectedMonth.month, 1);
   final endDate = DateTime(selectedMonth.year, selectedMonth.month + 1, 0, 23, 59, 59);
 

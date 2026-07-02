@@ -26,8 +26,8 @@ class TransactionCostsScreen extends ConsumerWidget {
       body: SafeArea(
         child: Column(
           children: [
-            // Month picker
-            _buildMonthPicker(context, ref, selectedMonth, theme),
+            // Period selector
+            _buildPeriodSelector(context, ref, selectedMonth, theme),
             const Divider(height: 1),
 
             // Total fees summary
@@ -55,7 +55,7 @@ class TransactionCostsScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        DateFormat('MMMM yyyy').format(selectedMonth),
+                        _getPeriodLabel(selectedMonth),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -120,7 +120,7 @@ class TransactionCostsScreen extends ConsumerWidget {
               child: transactionsAsync.when(
                 data: (transactions) {
                   if (transactions.isEmpty) {
-                    return _buildEmptyState(context, theme);
+                    return _buildEmptyState(context, theme, selectedMonth);
                   }
 
                   // Sort transactions by timestamp (newest first)
@@ -157,55 +157,102 @@ class TransactionCostsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildMonthPicker(
+  String _getPeriodLabel(DateTime? selectedMonth) {
+    if (selectedMonth == null) {
+      return 'All Time';
+    }
+    return DateFormat('MMMM yyyy').format(selectedMonth);
+  }
+
+  Widget _buildPeriodSelector(
     BuildContext context,
     WidgetRef ref,
-    DateTime selectedMonth,
+    DateTime? selectedMonth,
     ThemeData theme,
   ) {
-    final monthFormat = DateFormat('MMMM yyyy');
-
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.all(16),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          IconButton(
-            icon: const Icon(Icons.chevron_left),
-            onPressed: () {
-              final newMonth = DateTime(
-                selectedMonth.year,
-                selectedMonth.month - 1,
-              );
-              ref.read(transactionCostsMonthProvider.notifier).state = newMonth;
-            },
-          ),
-          Text(
-            monthFormat.format(selectedMonth),
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
+          Expanded(
+            child: InkWell(
+              onTap: () => _showPeriodPicker(context, ref, selectedMonth),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border.all(color: theme.colorScheme.outline),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.calendar_month,
+                      color: theme.colorScheme.primary,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Period',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _getPeriodLabel(selectedMonth),
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (selectedMonth != null)
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () {
+                          ref.read(transactionCostsMonthProvider.notifier).state = null;
+                        },
+                        tooltip: 'Clear filter',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.arrow_drop_down,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.chevron_right),
-            onPressed: () {
-              final now = DateTime.now();
-              final nextMonth = DateTime(
-                selectedMonth.year,
-                selectedMonth.month + 1,
-              );
-              // Don't allow navigating to future months
-              if (nextMonth.isBefore(DateTime(now.year, now.month + 1))) {
-                ref.read(transactionCostsMonthProvider.notifier).state = nextMonth;
-              }
-            },
           ),
         ],
       ),
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, ThemeData theme) {
+  void _showPeriodPicker(BuildContext context, WidgetRef ref, DateTime? currentMonth) {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => _PeriodPickerSheet(
+        currentMonth: currentMonth,
+        onPeriodSelected: (month) {
+          ref.read(transactionCostsMonthProvider.notifier).state = month;
+          Navigator.of(context).pop();
+        },
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context, ThemeData theme, DateTime? selectedMonth) {
+    final period = selectedMonth == null ? 'for all time' : 'this month';
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -226,7 +273,7 @@ class TransactionCostsScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'You had no transaction fees this month',
+              'You had no transaction fees $period',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyLarge?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
@@ -331,6 +378,130 @@ class TransactionCostsScreen extends ConsumerWidget {
           child: const Icon(Icons.add),
         ),
       ],
+    );
+  }
+}
+
+class _PeriodPickerSheet extends StatefulWidget {
+  final DateTime? currentMonth;
+  final Function(DateTime?) onPeriodSelected;
+
+  const _PeriodPickerSheet({
+    required this.currentMonth,
+    required this.onPeriodSelected,
+  });
+
+  @override
+  State<_PeriodPickerSheet> createState() => _PeriodPickerSheetState();
+}
+
+class _PeriodPickerSheetState extends State<_PeriodPickerSheet> {
+  late DateTime _displayedMonth;
+
+  @override
+  void initState() {
+    super.initState();
+    _displayedMonth = widget.currentMonth ?? DateTime.now();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final monthFormat = DateFormat('MMMM yyyy');
+    final now = DateTime.now();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Header
+          Text(
+            'Select Period',
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // All Time option
+          ListTile(
+            leading: Icon(
+              Icons.all_inclusive,
+              color: theme.colorScheme.primary,
+            ),
+            title: const Text('All Time'),
+            subtitle: const Text('Show all transaction costs'),
+            trailing: widget.currentMonth == null
+                ? Icon(Icons.check, color: theme.colorScheme.primary)
+                : null,
+            tileColor: widget.currentMonth == null
+                ? theme.colorScheme.primaryContainer.withValues(alpha: 0.3)
+                : null,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            onTap: () => widget.onPeriodSelected(null),
+          ),
+          const SizedBox(height: 16),
+
+          // Month selector
+          Text(
+            'Select Month',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Month navigation
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.chevron_left),
+                onPressed: () {
+                  setState(() {
+                    _displayedMonth = DateTime(
+                      _displayedMonth.year,
+                      _displayedMonth.month - 1,
+                    );
+                  });
+                },
+              ),
+              Text(
+                monthFormat.format(_displayedMonth),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.chevron_right),
+                onPressed: () {
+                  final nextMonth = DateTime(
+                    _displayedMonth.year,
+                    _displayedMonth.month + 1,
+                  );
+                  // Don't allow navigating to future months
+                  if (nextMonth.isBefore(DateTime(now.year, now.month + 1))) {
+                    setState(() {
+                      _displayedMonth = nextMonth;
+                    });
+                  }
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // Select this month button
+          FilledButton(
+            onPressed: () => widget.onPeriodSelected(_displayedMonth),
+            child: Text('Select ${monthFormat.format(_displayedMonth)}'),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
     );
   }
 }

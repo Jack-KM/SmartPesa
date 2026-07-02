@@ -35,6 +35,7 @@ class MainApp extends ConsumerWidget {
 
     return MaterialApp(
       title: 'Smart Pesa',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: themeSettings.accentColor),
         useMaterial3: true,
