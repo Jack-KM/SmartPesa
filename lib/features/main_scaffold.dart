@@ -5,6 +5,7 @@ import 'package:smartpesa/features/budget/screens/budget_screen.dart';
 import 'package:smartpesa/features/settings/screens/settings_screen.dart';
 import 'package:smartpesa/features/loans/screens/loans_screen.dart';
 import 'package:smartpesa/features/transaction_costs/screens/transaction_costs_screen.dart';
+import 'package:smartpesa/features/settings/screens/categories_management_screen.dart';
 
 class MainScaffold extends StatefulWidget {
   const MainScaffold({super.key});
@@ -147,6 +148,13 @@ class _MainScaffoldState extends State<MainScaffold> with SingleTickerProviderSt
           selectedIcon: const Icon(Icons.money_off),
           label: const Text('Transaction Costs'),
         ),
+
+        // Categories menu item
+        NavigationDrawerDestination(
+          icon: const Icon(Icons.category_outlined),
+          selectedIcon: const Icon(Icons.category),
+          label: const Text('Categories'),
+        ),
       ],
       onDestinationSelected: (index) {
         // Close the drawer
@@ -165,6 +173,13 @@ class _MainScaffoldState extends State<MainScaffold> with SingleTickerProviderSt
             Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) => const TransactionCostsScreen(),
+              ),
+            );
+            break;
+          case 2: // Categories
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const CategoriesManagementScreen(),
               ),
             );
             break;

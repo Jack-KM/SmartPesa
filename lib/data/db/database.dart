@@ -178,6 +178,18 @@ class AppDatabase extends _$AppDatabase {
     return (select(categories)..where((c) => c.type.equals(type))).get();
   }
 
+  Future<int> insertCategory(CategoriesCompanion category) {
+    return into(categories).insert(category);
+  }
+
+  Future<bool> updateCategory(Category category) {
+    return update(categories).replace(category);
+  }
+
+  Future<int> deleteCategory(int id) {
+    return (delete(categories)..where((c) => c.id.equals(id))).go();
+  }
+
   // Budget queries
   Future<List<Budget>> getAllBudgets() {
     return select(budgets).get();
