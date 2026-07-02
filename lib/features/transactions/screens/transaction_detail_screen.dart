@@ -40,10 +40,21 @@ class TransactionDetailScreen extends ConsumerWidget {
       ),
       body: transactionsAsync.when(
         data: (transactions) {
-          final transaction = transactions.firstWhere(
-            (t) => t.id == transactionId,
-            orElse: () => throw Exception('Transaction not found'),
-          );
+          // Check if transaction still exists (handles deletion case)
+          final matches = transactions.where((t) => t.id == transactionId);
+          if (matches.isEmpty) {
+            // Transaction was deleted, navigate back
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted) {
+                Navigator.of(context).pop();
+              }
+            });
+            return const Center(
+              child: Text('Transaction not found'),
+            );
+          }
+
+          final transaction = matches.first;
 
           return categoriesAsync.when(
             data: (categories) {
@@ -52,10 +63,12 @@ class TransactionDetailScreen extends ConsumerWidget {
 
               return accountsAsync.when(
                 data: (accounts) {
-                  final account = accounts.firstWhere(
-                    (a) => a.id == transaction.accountId,
-                    orElse: () => throw Exception('Account not found'),
-                  );
+                  // Safely handle missing account
+                  final accountMatches = accounts.where((a) => a.id == transaction.accountId);
+                  if (accountMatches.isEmpty) {
+                    return const Center(child: Text('Account not found'));
+                  }
+                  final account = accountMatches.first;
 
                   return _buildContent(context, theme, transaction, categoryIcon, account);
                 },
