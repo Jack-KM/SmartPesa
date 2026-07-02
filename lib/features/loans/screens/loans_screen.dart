@@ -292,6 +292,8 @@ class LoansScreen extends ConsumerWidget {
               ),
             );
           },
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          foregroundColor: Theme.of(context).colorScheme.onPrimary,
           heroTag: 'add_transaction_fab',
           tooltip: 'Add Transaction',
           child: const Icon(Icons.add),

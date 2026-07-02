@@ -132,6 +132,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             );
           },
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          foregroundColor: Theme.of(context).colorScheme.onPrimary,
           heroTag: 'home_add_transaction',
           child: const Icon(Icons.add),
         ),

@@ -97,8 +97,8 @@ class CategoryChart extends ConsumerWidget {
       theme.colorScheme.primary,
       theme.colorScheme.secondary,
       theme.colorScheme.tertiary,
-      Colors.orange,
-      Colors.purple,
+      theme.colorScheme.primaryContainer,
+      theme.colorScheme.secondaryContainer,
     ];
     return colors[index % colors.length];
   }

@@ -370,6 +370,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               MaterialPageRoute(builder: (_) => const AddTransactionScreen()),
             );
           },
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          foregroundColor: Theme.of(context).colorScheme.onPrimary,
           heroTag: 'transactions_add_transaction',
           child: const Icon(Icons.add),
         ),

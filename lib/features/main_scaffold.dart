@@ -13,8 +13,10 @@ class MainScaffold extends StatefulWidget {
   State<MainScaffold> createState() => _MainScaffoldState();
 }
 
-class _MainScaffoldState extends State<MainScaffold> {
+class _MainScaffoldState extends State<MainScaffold> with SingleTickerProviderStateMixin {
   int _currentIndex = 0;
+  late AnimationController _animationController;
+  late Animation<double> _fadeAnimation;
 
   final List<Widget> _screens = const [
     HomeScreen(),
@@ -24,39 +26,77 @@ class _MainScaffoldState extends State<MainScaffold> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    // Initialize animation controller for subtle tab transitions
+    _animationController = AnimationController(
+      duration: const Duration(milliseconds: 200),
+      vsync: this,
+    );
+    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _animationController,
+        curve: Curves.easeInOut,
+      ),
+    );
+    _animationController.forward();
+  }
+
+  @override
+  void dispose() {
+    _animationController.dispose();
+    super.dispose();
+  }
+
+  void _onDestinationSelected(int index) {
+    if (_currentIndex != index) {
+      setState(() {
+        _currentIndex = index;
+        // Subtle fade animation on tab change
+        _animationController.reset();
+        _animationController.forward();
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Scaffold(
       drawer: _buildDrawer(context),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: _screens,
+      body: FadeTransition(
+        opacity: _fadeAnimation,
+        child: IndexedStack(
+          index: _currentIndex,
+          children: _screens,
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
-        onDestinationSelected: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
-        },
-        destinations: const [
+        onDestinationSelected: _onDestinationSelected,
+        animationDuration: const Duration(milliseconds: 300),
+        indicatorColor: theme.colorScheme.primaryContainer,
+        backgroundColor: theme.colorScheme.surface,
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
+            icon: Icon(Icons.home_outlined, color: theme.colorScheme.onSurfaceVariant),
+            selectedIcon: Icon(Icons.home, color: theme.colorScheme.primary),
             label: 'Home',
           ),
           NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
+            icon: Icon(Icons.receipt_long_outlined, color: theme.colorScheme.onSurfaceVariant),
+            selectedIcon: Icon(Icons.receipt_long, color: theme.colorScheme.primary),
             label: 'Transactions',
           ),
           NavigationDestination(
-            icon: Icon(Icons.pie_chart_outline),
-            selectedIcon: Icon(Icons.pie_chart),
+            icon: Icon(Icons.pie_chart_outline, color: theme.colorScheme.onSurfaceVariant),
+            selectedIcon: Icon(Icons.pie_chart, color: theme.colorScheme.primary),
             label: 'Budget',
           ),
           NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
+            icon: Icon(Icons.settings_outlined, color: theme.colorScheme.onSurfaceVariant),
+            selectedIcon: Icon(Icons.settings, color: theme.colorScheme.primary),
             label: 'Settings',
           ),
         ],

@@ -119,6 +119,8 @@ class BudgetScreen extends ConsumerWidget {
               ),
             );
           },
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          foregroundColor: Theme.of(context).colorScheme.onPrimary,
           heroTag: 'budget_add_transaction',
           child: const Icon(Icons.add),
         ),
