@@ -10,10 +10,49 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # State management
+  flutter_riverpod: ^2.6.1
+  riverpod_annotation: ^2.6.1
+
+  # Local database
+  drift: ^2.23.0
+  sqlite3_flutter_libs: ^0.5.24
+  path_provider: ^2.1.5
+  path: ^1.9.0
+
+  # Navigation
+  go_router: ^14.6.2
+
+  # Charts
+  fl_chart: ^0.70.1
+
+  # Utilities
+  intl: ^0.20.1
+
+  # Notifications
+  flutter_local_notifications: ^18.0.1
+
+  # Preferences storage
+  shared_preferences: ^2.3.5
+
+  # Package info
+  package_info_plus: ^8.1.2
+
+  # File handling for import/export
+  file_selector: ^1.0.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+
+  # Code generation
+  build_runner: ^2.4.14
+  riverpod_generator: ^2.6.1
+  drift_dev: ^2.23.0
+
+  # Testing
+  mocktail: ^1.0.4
 
 flutter:
   uses-material-design: true
