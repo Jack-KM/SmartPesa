@@ -8,10 +8,13 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
 
 /// Service for showing local notifications when transactions are saved
 class NotificationService {
-  static final FlutterLocalNotificationsPlugin _notifications =
-      FlutterLocalNotificationsPlugin();
-
+  static FlutterLocalNotificationsPlugin? _notifications;
   static bool _initialized = false;
+
+  static FlutterLocalNotificationsPlugin get _notificationPlugin {
+    _notifications ??= FlutterLocalNotificationsPlugin();
+    return _notifications!;
+  }
 
   /// Initialize the notification system (call once at app start)
   Future<void> initialize() async {
@@ -20,7 +23,7 @@ class NotificationService {
     const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
     const initSettings = InitializationSettings(android: androidSettings);
 
-    await _notifications.initialize(
+    await _notificationPlugin.initialize(
       initSettings,
       onDidReceiveNotificationResponse: _onNotificationTap,
     );
@@ -33,7 +36,7 @@ class NotificationService {
       importance: Importance.high,
     );
 
-    await _notifications
+    await _notificationPlugin
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(channel);
 
@@ -43,7 +46,7 @@ class NotificationService {
   /// Request notification permission (Android 13+)
   /// Returns true if granted, false if denied
   Future<bool> requestPermission() async {
-    final android = _notifications.resolvePlatformSpecificImplementation<
+    final android = _notificationPlugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
 
     if (android == null) return true; // Not Android, assume granted
@@ -87,7 +90,7 @@ class NotificationService {
         : 'Transaction saved successfully';
 
     // Show notification
-    await _notifications.show(
+    await _notificationPlugin.show(
       DateTime.now().millisecondsSinceEpoch % 100000, // Unique ID
       title,
       body,

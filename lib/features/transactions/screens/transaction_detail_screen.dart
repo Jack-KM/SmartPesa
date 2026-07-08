@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
+import 'package:smartpesa/features/transactions/screens/add_transaction_screen.dart';
 import 'package:smartpesa/core/utils/category_icons.dart';
 
 class TransactionDetailScreen extends ConsumerWidget {
@@ -24,9 +25,31 @@ class TransactionDetailScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.edit),
             onPressed: () {
-              // TODO: Navigate to edit transaction screen
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Edit feature coming soon')),
+              // Fetch the transaction to edit
+              final transactionsAsync = ref.read(transactionsProvider);
+              final transactions = transactionsAsync.value;
+
+              if (transactions == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Loading transactions...')),
+                );
+                return;
+              }
+
+              final matches = transactions.where((t) => t.id == transactionId);
+
+              if (matches.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Transaction not found')),
+                );
+                return;
+              }
+
+              final transaction = matches.first;
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AddTransactionScreen(transaction: transaction),
+                ),
               );
             },
           ),
@@ -283,33 +306,47 @@ class TransactionDetailScreen extends ConsumerWidget {
     );
   }
 
-  void _showDeleteConfirmation(BuildContext context, WidgetRef ref) {
-    showDialog(
+  void _showDeleteConfirmation(BuildContext context, WidgetRef ref) async {
+    // Check if context is still mounted before showing dialog
+    if (!context.mounted) return;
+
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+    final database = ref.read(databaseProvider);
+
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Transaction'),
         content: const Text('Are you sure you want to delete this transaction? This action cannot be undone.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () async {
-              final database = ref.read(databaseProvider);
-              await database.deleteTransaction(transactionId);
-              if (context.mounted) {
-                Navigator.of(context).pop(); // Close dialog
-                Navigator.of(context).pop(); // Close detail screen
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Transaction deleted')),
-                );
-              }
-            },
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('Delete'),
           ),
         ],
       ),
     );
+
+    if (confirmed != true) return;
+
+    await database.deleteTransaction(transactionId);
+
+    // Show snack bar before navigating away
+    scaffoldMessenger.showSnackBar(
+      const SnackBar(
+        content: Text('Transaction deleted'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+
+    // Navigate away after snack bar duration completes
+    await Future.delayed(const Duration(seconds: 2));
+    if (context.mounted) {
+      Navigator.of(context).pop();
+    }
   }
 }

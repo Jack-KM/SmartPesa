@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smartpesa/features/budget/providers/budget_provider.dart';
 import 'package:smartpesa/features/budget/widgets/budget_card.dart';
+import 'package:smartpesa/features/budget/widgets/budget_summary_card.dart';
 import 'package:smartpesa/features/budget/widgets/create_budget_sheet.dart';
 import 'package:smartpesa/features/transactions/screens/add_transaction_screen.dart';
 
@@ -33,12 +34,15 @@ class BudgetScreen extends ConsumerWidget {
       body: SafeArea(
         child: budgetProgress.isEmpty
             ? _buildEmptyState(context, theme)
-            : ListView.builder(
+            : ListView(
                 padding: const EdgeInsets.all(16),
-                itemCount: budgetProgress.length,
-                itemBuilder: (context, index) {
-                  return BudgetCard(progress: budgetProgress[index]);
-                },
+                children: [
+                  // Summary card at top
+                  BudgetSummaryCard(budgetProgress: budgetProgress),
+
+                  // Individual budget cards
+                  ...budgetProgress.map((progress) => BudgetCard(progress: progress)),
+                ],
               ),
       ),
       floatingActionButton: _buildFABs(context),

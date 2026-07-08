@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
 
+export 'package:smartpesa/features/transactions/providers/transaction_provider.dart' show databaseProvider;
+
 /// Provider for all budgets
 final budgetsProvider = StreamProvider<List<Budget>>((ref) {
   final database = ref.watch(databaseProvider);
@@ -14,12 +16,14 @@ class BudgetProgress {
   final double spent;
   final double percentage;
   final BudgetStatus status;
+  final String categoryIcon; // Icon key from categories table
 
   BudgetProgress({
     required this.budget,
     required this.spent,
     required this.percentage,
     required this.status,
+    required this.categoryIcon,
   });
 }
 
@@ -34,48 +38,61 @@ enum BudgetStatus {
 final budgetProgressProvider = Provider<List<BudgetProgress>>((ref) {
   final budgetsAsync = ref.watch(budgetsProvider);
   final transactionsAsync = ref.watch(transactionsProvider);
+  final categoriesAsync = ref.watch(categoriesProvider);
 
   return budgetsAsync.when(
     data: (budgets) {
       return transactionsAsync.when(
         data: (transactions) {
-          // Calculate current month spending per category
-          final now = DateTime.now();
-          final currentMonth = DateTime(now.year, now.month);
-          final nextMonth = DateTime(now.year, now.month + 1);
+          return categoriesAsync.when(
+            data: (categories) {
+              // Build category map for icon lookup
+              final categoryIconMap = {
+                for (var c in categories) c.name: c.icon,
+              };
 
-          final Map<String, double> categorySpending = {};
+              // Calculate current month spending per category
+              final now = DateTime.now();
+              final currentMonth = DateTime(now.year, now.month);
+              final nextMonth = DateTime(now.year, now.month + 1);
 
-          for (final txn in transactions) {
-            if (txn.type == 'expense' &&
-                txn.timestamp.isAfter(currentMonth.subtract(const Duration(seconds: 1))) &&
-                txn.timestamp.isBefore(nextMonth)) {
-              final spent = txn.amount + txn.fee;
-              categorySpending[txn.category] = (categorySpending[txn.category] ?? 0) + spent;
-            }
-          }
+              final Map<String, double> categorySpending = {};
 
-          // Build progress for each budget
-          return budgets.map((budget) {
-            final spent = categorySpending[budget.category] ?? 0;
-            final percentage = budget.monthlyLimit > 0 ? (spent / budget.monthlyLimit) * 100 : 0.0;
+              for (final txn in transactions) {
+                if (txn.type == 'expense' &&
+                    txn.timestamp.isAfter(currentMonth.subtract(const Duration(seconds: 1))) &&
+                    txn.timestamp.isBefore(nextMonth)) {
+                  final spent = txn.amount + txn.fee;
+                  categorySpending[txn.category] = (categorySpending[txn.category] ?? 0) + spent;
+                }
+              }
 
-            BudgetStatus status;
-            if (percentage >= 100) {
-              status = BudgetStatus.overBudget;
-            } else if (percentage >= 80) {
-              status = BudgetStatus.warning;
-            } else {
-              status = BudgetStatus.safe;
-            }
+              // Build progress for each budget
+              return budgets.map((budget) {
+                final spent = categorySpending[budget.category] ?? 0;
+                final percentage = budget.monthlyLimit > 0 ? (spent / budget.monthlyLimit) * 100 : 0.0;
 
-            return BudgetProgress(
-              budget: budget,
-              spent: spent,
-              percentage: percentage,
-              status: status,
-            );
-          }).toList();
+                BudgetStatus status;
+                if (percentage >= 100) {
+                  status = BudgetStatus.overBudget;
+                } else if (percentage >= 80) {
+                  status = BudgetStatus.warning;
+                } else {
+                  status = BudgetStatus.safe;
+                }
+
+                return BudgetProgress(
+                  budget: budget,
+                  spent: spent,
+                  percentage: percentage,
+                  status: status,
+                  categoryIcon: categoryIconMap[budget.category] ?? 'more_horiz',
+                );
+              }).toList();
+            },
+            loading: () => [],
+            error: (_, __) => [],
+          );
         },
         loading: () => [],
         error: (_, __) => [],

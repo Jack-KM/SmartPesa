@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smartpesa/core/parser/m_pesa_parser.dart';
 import 'package:smartpesa/core/services/notification_service.dart';
+import 'package:smartpesa/core/utils/category_icons.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/data/models/transaction_type.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
@@ -11,8 +12,13 @@ import 'package:intl/intl.dart';
 
 class AddTransactionScreen extends ConsumerStatefulWidget {
   final bool autoPaste;
+  final Transaction? transaction; // If provided, edit mode
 
-  const AddTransactionScreen({super.key, this.autoPaste = false});
+  const AddTransactionScreen({
+    super.key,
+    this.autoPaste = false,
+    this.transaction,
+  });
 
   @override
   ConsumerState<AddTransactionScreen> createState() => _AddTransactionScreenState();
@@ -30,12 +36,26 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   String _transactionType = 'expense'; // income or expense
   int? _selectedCategoryId;
   int? _selectedAccountId;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    // Auto-paste from clipboard if requested (e.g., from Home screen FAB)
-    if (widget.autoPaste) {
+
+    // Pre-fill form if editing
+    if (widget.transaction != null) {
+      final txn = widget.transaction!;
+      _amountController.text = txn.amount.toStringAsFixed(2);
+      _feeController.text = txn.fee.toStringAsFixed(2);
+      _noteController.text = txn.note ?? '';
+      _balanceController.text = txn.balance?.toStringAsFixed(2) ?? '';
+      _selectedDate = txn.timestamp;
+      _selectedTime = TimeOfDay.fromDateTime(txn.timestamp);
+      _transactionType = txn.type;
+      _selectedAccountId = txn.accountId;
+      // Category ID will be set after categories load
+    } else if (widget.autoPaste) {
+      // Auto-paste from clipboard if requested (e.g., from Home screen FAB)
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _pasteFromClipboard();
       });
@@ -138,6 +158,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   }
 
   Future<void> _saveTransaction() async {
+    // Prevent double submission
+    if (_isSaving) return;
+
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -156,7 +179,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       return;
     }
 
-    final database = ref.read(databaseProvider);
+    setState(() => _isSaving = true);
+
     final timestamp = DateTime(
       _selectedDate.year,
       _selectedDate.month,
@@ -165,29 +189,68 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       _selectedTime.minute,
     );
 
-    final transaction = TransactionsCompanion(
-      amount: drift.Value(double.parse(_amountController.text)),
-      fee: drift.Value(double.parse(_feeController.text)),
-      category: drift.Value('Category $_selectedCategoryId'), // TODO: get actual category name
-      type: drift.Value(_transactionType),
-      timestamp: drift.Value(timestamp),
-      accountId: drift.Value(_selectedAccountId!),
-      note: drift.Value(_noteController.text.isEmpty ? null : _noteController.text),
-      balance: drift.Value(
-        _balanceController.text.isEmpty ? null : double.parse(_balanceController.text),
-      ),
-      isLoanRelated: const drift.Value(false),
-    );
-
     try {
-      final notificationService = ref.read(notificationServiceProvider);
-      await database.insertTransaction(
-        transaction,
-        notificationService: notificationService,
-      );
+      final database = ref.read(databaseProvider);
+
+      // Get the category name from the selected category ID
+      final categoriesAsync = ref.read(categoriesByTypeProvider(_transactionType));
+      final categories = categoriesAsync.value;
+      if (categories == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Categories not loaded')),
+          );
+        }
+        return;
+      }
+      final category = categories.firstWhere((c) => c.id == _selectedCategoryId);
+
+      final isEditMode = widget.transaction != null;
+
+      if (isEditMode) {
+        // Update existing transaction
+        final updatedTransaction = widget.transaction!.copyWith(
+          amount: double.parse(_amountController.text),
+          fee: double.parse(_feeController.text),
+          category: category.name,
+          type: _transactionType,
+          timestamp: timestamp,
+          accountId: _selectedAccountId!,
+          note: drift.Value(_noteController.text.isEmpty ? null : _noteController.text),
+          balance: drift.Value(_balanceController.text.isEmpty ? null : double.parse(_balanceController.text)),
+        );
+        await database.updateTransaction(updatedTransaction);
+      } else {
+        // Insert new transaction
+        final transaction = TransactionsCompanion(
+          amount: drift.Value(double.parse(_amountController.text)),
+          fee: drift.Value(double.parse(_feeController.text)),
+          category: drift.Value(category.name),
+          type: drift.Value(_transactionType),
+          timestamp: drift.Value(timestamp),
+          accountId: drift.Value(_selectedAccountId!),
+          note: drift.Value(_noteController.text.isEmpty ? null : _noteController.text),
+          balance: drift.Value(
+            _balanceController.text.isEmpty ? null : double.parse(_balanceController.text),
+          ),
+          isLoanRelated: const drift.Value(false),
+        );
+
+        final notificationService = ref.read(notificationServiceProvider);
+        await database.insertTransaction(
+          transaction,
+          notificationService: notificationService,
+        );
+      }
+
+      ref.invalidate(transactionsProvider);
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Transaction saved successfully')),
+          SnackBar(
+            content: Text(isEditMode ? 'Transaction updated successfully' : 'Transaction saved successfully'),
+            duration: const Duration(seconds: 2),
+          ),
         );
         Navigator.of(context).pop();
       }
@@ -195,10 +258,15 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error saving transaction: ${e.toString()}'),
+            content: Text('Error saving transaction: $e'),
             backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
           ),
         );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
       }
     }
   }
@@ -207,10 +275,11 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(categoriesByTypeProvider(_transactionType));
     final accountsAsync = ref.watch(accountsProvider);
+    final isEditMode = widget.transaction != null;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Add Transaction'),
+        title: Text(isEditMode ? 'Edit Transaction' : 'Add Transaction'),
       ),
       body: Form(
         key: _formKey,
@@ -278,34 +347,50 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
 
             // Category dropdown
             categoriesAsync.when(
-              data: (categories) => DropdownButtonFormField<int>(
-                decoration: const InputDecoration(
-                  labelText: 'Category',
-                  border: OutlineInputBorder(),
-                ),
-                value: _selectedCategoryId,
-                items: categories.map((category) {
-                  return DropdownMenuItem(
-                    value: category.id,
-                    child: Row(
-                      children: [
-                        Icon(Icons.category), // TODO: use category.icon
-                        const SizedBox(width: 8),
-                        Text(category.name),
-                      ],
-                    ),
+              data: (categories) {
+                // In edit mode, set category ID from the transaction's category name
+                if (isEditMode && _selectedCategoryId == null && categories.isNotEmpty) {
+                  final matchingCategory = categories.where(
+                    (c) => c.name == widget.transaction!.category,
                   );
-                }).toList(),
-                onChanged: (value) {
-                  setState(() => _selectedCategoryId = value);
-                },
-                validator: (value) {
-                  if (value == null) {
-                    return 'Please select a category';
+                  if (matchingCategory.isNotEmpty) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) {
+                        setState(() => _selectedCategoryId = matchingCategory.first.id);
+                      }
+                    });
                   }
-                  return null;
-                },
-              ),
+                }
+
+                return DropdownButtonFormField<int>(
+                  decoration: const InputDecoration(
+                    labelText: 'Category',
+                    border: OutlineInputBorder(),
+                  ),
+                  value: _selectedCategoryId,
+                  items: categories.map((category) {
+                    return DropdownMenuItem(
+                      value: category.id,
+                      child: Row(
+                        children: [
+                          Icon(getCategoryIcon(category.icon)),
+                          const SizedBox(width: 8),
+                          Text(category.name),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (value) {
+                    setState(() => _selectedCategoryId = value);
+                  },
+                  validator: (value) {
+                    if (value == null) {
+                      return 'Please select a category';
+                    }
+                    return null;
+                  },
+                );
+              },
               loading: () => const LinearProgressIndicator(),
               error: (e, s) => Text('Error loading categories: $e'),
             ),
@@ -398,12 +483,12 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
             FilledButton.icon(
               onPressed: _saveTransaction,
               icon: const Icon(Icons.save),
-              label: const Text('Save Transaction'),
+              label: Text(isEditMode ? 'Update Transaction' : 'Save Transaction'),
             ),
           ],
         ),
       ),
-      floatingActionButton: Column(
+      floatingActionButton: isEditMode ? null : Column(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           // Secondary FAB - Paste M-Pesa
