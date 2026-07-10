@@ -59,3 +59,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/mpesa_logo.png
+    - assets/airtel_money_logo.png
+    - assets/cash_icon.png

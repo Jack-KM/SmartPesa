@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smartpesa/data/db/database.dart';
+import 'package:smartpesa/core/utils/account_icons.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
 import 'package:drift/drift.dart' as drift;
 
@@ -74,25 +75,14 @@ class AccountsManagementScreen extends ConsumerWidget {
   Widget _buildAccountTile(BuildContext context, WidgetRef ref, Account account) {
     final theme = Theme.of(context);
 
-    IconData icon;
-    switch (account.type.toLowerCase()) {
-      case 'mpesa':
-        icon = Icons.phone_android;
-        break;
-      case 'bank':
-        icon = Icons.account_balance;
-        break;
-      case 'cash':
-        icon = Icons.money;
-        break;
-      default:
-        icon = Icons.account_balance_wallet;
-    }
-
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: theme.colorScheme.primaryContainer,
-        child: Icon(icon, color: theme.colorScheme.onPrimaryContainer),
+        child: buildAccountTypeIcon(
+          account.type,
+          size: 22,
+          iconColor: theme.colorScheme.onPrimaryContainer,
+        ),
       ),
       title: Text(account.name),
       subtitle: Text('${account.type} • Initial balance: KES ${account.initialBalance.toStringAsFixed(0)}'),
@@ -225,7 +215,7 @@ class _AccountDialogState extends State<_AccountDialog> {
   late TextEditingController _balanceController;
   late String _selectedType;
 
-  final List<String> _accountTypes = ['mpesa', 'bank', 'cash'];
+  final List<String> _accountTypes = ['mpesa', 'airtel', 'bank', 'cash'];
 
   @override
   void initState() {

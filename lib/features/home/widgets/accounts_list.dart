@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
 import 'package:smartpesa/data/db/database.dart';
+import 'package:smartpesa/core/utils/account_icons.dart';
 
 class AccountsList extends ConsumerWidget {
   const AccountsList({super.key});
@@ -91,11 +92,12 @@ class AccountsList extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Account type icon
-          Icon(
-            _getAccountIcon(account.type),
-            color: textColor.withValues(alpha: 0.8),
+          // Account type icon / logo
+          buildAccountTypeIcon(
+            account.type,
             size: 28,
+            tintColor: isMpesa ? textColor.withValues(alpha: 0.8) : null,
+            iconColor: textColor.withValues(alpha: 0.8),
           ),
 
           Column(
@@ -126,19 +128,6 @@ class AccountsList extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  IconData _getAccountIcon(String type) {
-    switch (type.toLowerCase()) {
-      case 'mpesa':
-        return Icons.phone_android;
-      case 'bank':
-        return Icons.account_balance;
-      case 'cash':
-        return Icons.money;
-      default:
-        return Icons.account_balance_wallet;
-    }
   }
 
   Widget _buildEmptyState(BuildContext context) {

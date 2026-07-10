@@ -41,16 +41,28 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     return PersistentTabView(
       controller: _controller,
       tabs: _buildTabs(accent, muted),
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: theme.brightness == Brightness.dark
+          ? Colors.black
+          : theme.colorScheme.surface,
       drawer: _buildDrawer(context),
       navBarBuilder: (navBarConfig) => Style2BottomNavBar(
         navBarConfig: navBarConfig,
         height: 82,
         itemPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        navBarDecoration: NavBarDecoration(
-          color: theme.colorScheme.surface,
-          padding: EdgeInsets.zero,
-        ),
+          navBarDecoration: NavBarDecoration(
+            color: theme.brightness == Brightness.dark
+                ? Colors.black
+                : theme.colorScheme.surface,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(16)),
+            border: Border(
+              top: BorderSide(
+                color: theme.dividerTheme.color ??
+                    theme.colorScheme.outlineVariant,
+                width: 1,
+              ),
+            ),
+          ),
       ),
     );
   }
