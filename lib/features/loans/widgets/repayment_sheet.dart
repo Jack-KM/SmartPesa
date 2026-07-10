@@ -327,7 +327,7 @@ class _RepaymentSheetState extends ConsumerState<RepaymentSheet> {
                           }
 
                           return DropdownButtonFormField<int>(
-                            value: _selectedAccountId,
+                            initialValue: _selectedAccountId,
                             decoration: const InputDecoration(
                               border: OutlineInputBorder(),
                               prefixIcon: Icon(Icons.account_balance_wallet),

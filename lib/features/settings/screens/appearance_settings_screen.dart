@@ -8,13 +8,28 @@ class AppearanceSettingsScreen extends ConsumerWidget {
   // Preset accent colors
   static const List<Color> presetColors = [
     Color(0xFF1D9E75), // M-Pesa green (default)
-    Color(0xFF2196F3), // Blue
-    Color(0xFF9C27B0), // Purple
-    Color(0xFFFF9800), // Orange
-    Color(0xFFE91E63), // Pink
-    Color(0xFF4CAF50), // Green
-    Color(0xFFF44336), // Red
-    Color(0xFF00BCD4), // Cyan
+
+    // Vibrant / energetic
+    Color(0xFF6366F1), // Indigo
+    Color(0xFF8B5CF6), // Violet
+    Color(0xFFEC4899), // Pink / Magenta
+    Color(0xFFF59E0B), // Amber
+
+    // Cool / professional
+    Color(0xFF0EA5E9), // Sky blue
+    Color(0xFF06B6D4), // Cyan
+    Color(0xFF3B82F6), // Blue
+    Color(0xFF14B8A6), // Teal
+
+    // Deep / premium
+    Color(0xFF7C3AED), // Deep purple
+    Color(0xFFDB2777), // Rose
+    Color(0xFF0F766E), // Dark teal
+    Color(0xFF1E40AF), // Deep blue
+
+    // Neutral-adjacent
+    Color(0xFF475569), // Slate
+    Color(0xFF57534E), // Warm stone / charcoal
   ];
 
   @override

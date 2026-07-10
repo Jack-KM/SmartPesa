@@ -1,57 +1,59 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:smartpesa/core/services/notification_service.dart';
-import 'package:smartpesa/core/providers/theme_provider.dart';
-import 'package:smartpesa/features/main_scaffold.dart';
+
+import 'core/theme/app_theme.dart';
+import 'core/providers/theme_provider.dart';
+import 'features/main/main_scaffold.dart';
+import 'features/onboarding/presentation/pages/onboarding_page.dart';
+import 'shared/services/local_storage_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize notification service
-  final notificationService = NotificationService();
-  await notificationService.initialize();
+  // Lock to portrait
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+  ]);
 
-  // Initialize SharedPreferences
   final prefs = await SharedPreferences.getInstance();
+  final storage = LocalStorageService(prefs);
+  final hasSeenOnboarding = storage.hasCompletedOnboarding;
 
-  runApp(
-    ProviderScope(
-      overrides: [
-        notificationServiceProvider.overrideWithValue(notificationService),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-      ],
-      child: const MainApp(),
-    ),
-  );
+  runApp(ProviderScope(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      localStorageServiceProvider.overrideWithValue(storage),
+    ],
+    child: SmartPesaApp(hasSeenOnboarding: hasSeenOnboarding),
+  ));
 }
 
-class MainApp extends ConsumerWidget {
-  const MainApp({super.key});
+class SmartPesaApp extends ConsumerWidget {
+  final bool hasSeenOnboarding;
+
+  const SmartPesaApp({
+    super.key,
+    required this.hasSeenOnboarding,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeSettings = ref.watch(themeSettingsProvider);
 
     return MaterialApp(
-      title: 'Smart Pesa',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: themeSettings.accentColor),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme:
-            ColorScheme.fromSeed(
-              seedColor: themeSettings.accentColor,
-              brightness: Brightness.dark,
-            ).copyWith(
-              surface: const Color(0xFF000000), // AMOLED true black
-            ),
-        scaffoldBackgroundColor: const Color(0xFF000000), // AMOLED true black
-        useMaterial3: true,
-      ),
+      title: 'SmartPesa',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(themeSettings.accentColor),
+      darkTheme: AppTheme.dark(themeSettings.accentColor),
       themeMode: themeSettings.themeMode,
-      home: const MainScaffold(),
+      initialRoute: hasSeenOnboarding ? '/dashboard' : '/onboarding',
+      routes: {
+        '/onboarding': (_) => const OnboardingPage(),
+        '/dashboard': (_) => const MainScaffold(),
+      },
     );
   }
 }

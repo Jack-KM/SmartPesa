@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
 import 'package:smartpesa/features/budget/providers/budget_provider.dart';
@@ -77,18 +77,31 @@ class _DataManagementScreenState extends ConsumerState<DataManagementScreen> {
       // Convert to JSON
       final jsonString = const JsonEncoder.withIndent('  ').convert(exportData);
 
-      // Get downloads directory
-      final directory = await getApplicationDocumentsDirectory();
+      // Save to the user-visible Documents folder via a platform channel
+      // (MediaStore on Android). This avoids the app's private internal
+      // storage (/data/user/0/...) which is not accessible to the user.
       final fileName = 'smartpesa_backup_${DateFormat('yyyy-MM-dd_HHmmss').format(DateTime.now())}.json';
-      final file = File('${directory.path}/$fileName');
+      const documentsChannel = MethodChannel('com.example.smartpesa/documents');
+      final uri = await documentsChannel.invokeMethod<String>(
+        'saveToDocuments',
+        {
+          'fileName': fileName,
+          'bytes': Uint8List.fromList(utf8.encode(jsonString)),
+        },
+      );
 
-      // Write to file
-      await file.writeAsString(jsonString);
+      if (uri == null) {
+        throw Exception('Could not save file to Documents.');
+      }
+
+      final savedPath = uri.startsWith('content://')
+          ? 'Documents/SmartPesa/$fileName'
+          : uri;
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Data exported to:\n${file.path}'),
+            content: Text('Data exported to:\n$savedPath'),
             duration: const Duration(seconds: 5),
             action: SnackBarAction(
               label: 'OK',

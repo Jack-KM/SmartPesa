@@ -232,13 +232,47 @@ class AppDatabase extends _$AppDatabase {
     return (delete(loans)..where((l) => l.id.equals(id))).go();
   }
 
+  Future<void> deleteLoanWithTransactions(int loanId) async {
+    await transaction(() async {
+      await (delete(transactions)..where((t) => t.loanId.equals(loanId))).go();
+      await (delete(loans)..where((l) => l.id.equals(loanId))).go();
+    });
+  }
+
+  Future<Loan?> findActiveLoanByCounterpartyAndDirection(
+    String counterpartyName,
+    String direction,
+  ) async {
+    final matches = await (select(loans)
+          ..where((l) => l.status.equals('active'))
+          ..where((l) => l.direction.equals(direction))
+          ..where((l) => l.counterpartyName.lower().equals(counterpartyName.toLowerCase()))
+          ..limit(1))
+        .get();
+    return matches.isEmpty ? null : matches.first;
+  }
+
   // Get all transactions related to a specific loan
   Future<List<Transaction>> getLoanTransactions(int loanId) {
     return (select(transactions)..where((t) => t.loanId.equals(loanId))).get();
   }
 
-  // Calculate total repaid for a loan
+  // Calculate total paid toward a loan, including principal repayments and interest.
   Future<double> getTotalRepaidForLoan(int loanId) async {
+    final loanTransactions = await (select(transactions)
+          ..where((t) => t.loanId.equals(loanId))
+          ..where((t) => t.category.isIn([
+                'Loan Repayment Received',
+                'Loan Repayment Made',
+                'Interest Received',
+                'Interest Paid',
+              ])))
+        .get();
+
+    return loanTransactions.fold<double>(0.0, (sum, t) => sum + t.amount);
+  }
+
+  Future<double> getTotalPrincipalRepaidForLoan(int loanId) async {
     final loanTransactions = await (select(transactions)
           ..where((t) => t.loanId.equals(loanId))
           ..where((t) => t.category.isIn([

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/loans/providers/loans_provider.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
 
 class AddLoanScreen extends ConsumerStatefulWidget {
-  const AddLoanScreen({super.key});
+  final Loan? loan;
+
+  const AddLoanScreen({super.key, this.loan});
 
   @override
   ConsumerState<AddLoanScreen> createState() => _AddLoanScreenState();
@@ -22,6 +25,22 @@ class _AddLoanScreenState extends ConsumerState<AddLoanScreen> {
   String _direction = 'lent'; // 'lent' or 'borrowed'
   int? _selectedAccountId;
   bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final loan = widget.loan;
+    if (loan == null) return;
+
+    _counterpartyController.text = loan.counterpartyName;
+    _principalController.text = loan.principalAmount.toStringAsFixed(2);
+    _interestController.text = loan.interestAmount == 0
+        ? ''
+        : loan.interestAmount.toStringAsFixed(2);
+    _selectedDate = loan.startDate;
+    _selectedTime = TimeOfDay.fromDateTime(loan.startDate);
+    _direction = loan.direction;
+  }
 
   @override
   void dispose() {
@@ -82,19 +101,35 @@ class _AddLoanScreenState extends ConsumerState<AddLoanScreen> {
         _selectedTime.minute,
       );
 
-      await ref.read(loansProvider.notifier).createLoan(
-            counterpartyName: _counterpartyController.text.trim(),
-            principalAmount: principal,
-            direction: _direction,
-            interestAmount: interest,
-            startDate: startDateTime,
-            accountId: _selectedAccountId!,
-          );
+      final notifier = ref.read(loansProvider.notifier);
+      final loan = widget.loan;
+      if (loan == null) {
+        await notifier.createLoan(
+          counterpartyName: _counterpartyController.text.trim(),
+          principalAmount: principal,
+          direction: _direction,
+          interestAmount: interest,
+          startDate: startDateTime,
+          accountId: _selectedAccountId!,
+        );
+      } else {
+        await notifier.updateLoan(
+          loanId: loan.id,
+          counterpartyName: _counterpartyController.text.trim(),
+          principalAmount: principal,
+          direction: _direction,
+          interestAmount: interest,
+          startDate: startDateTime,
+          accountId: _selectedAccountId!,
+        );
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Loan created successfully'),
+          SnackBar(
+            content: Text(loan == null
+                ? 'Loan created successfully'
+                : 'Loan updated successfully'),
             backgroundColor: Colors.green,
           ),
         );
@@ -104,7 +139,7 @@ class _AddLoanScreenState extends ConsumerState<AddLoanScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error creating loan: ${e.toString()}'),
+            content: Text('Error saving loan: ${e.toString()}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -118,6 +153,7 @@ class _AddLoanScreenState extends ConsumerState<AddLoanScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isEditing = widget.loan != null;
     final theme = Theme.of(context);
     final accountsAsync = ref.watch(accountsProvider);
     final dateFormat = DateFormat('EEE, dd MMM yyyy');
@@ -125,7 +161,7 @@ class _AddLoanScreenState extends ConsumerState<AddLoanScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Add Loan'),
+        title: Text(isEditing ? 'Edit Loan' : 'Add Loan'),
       ),
       body: SafeArea(
         child: Form(
@@ -291,7 +327,7 @@ class _AddLoanScreenState extends ConsumerState<AddLoanScreen> {
                   }
 
                   return DropdownButtonFormField<int>(
-                    value: _selectedAccountId,
+                    initialValue: _selectedAccountId,
                     decoration: const InputDecoration(
                       border: OutlineInputBorder(),
                       prefixIcon: Icon(Icons.account_balance_wallet),
@@ -330,7 +366,11 @@ class _AddLoanScreenState extends ConsumerState<AddLoanScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.check),
-                label: Text(_isSaving ? 'Creating...' : 'Create Loan'),
+                label: Text(_isSaving
+                    ? 'Saving...'
+                    : isEditing
+                        ? 'Save Changes'
+                        : 'Create Loan'),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                 ),

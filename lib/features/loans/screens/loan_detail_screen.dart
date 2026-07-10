@@ -6,6 +6,8 @@ import 'package:smartpesa/features/loans/providers/loans_provider.dart';
 import 'package:smartpesa/features/loans/widgets/repayment_sheet.dart';
 import 'package:smartpesa/features/loans/widgets/interest_sheet.dart';
 
+import 'package:smartpesa/features/loans/screens/add_loan_screen.dart';
+
 class LoanDetailScreen extends ConsumerWidget {
   final Loan loan;
 
@@ -25,6 +27,22 @@ class LoanDetailScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(loan.counterpartyName),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.edit),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AddLoanScreen(loan: loan),
+                ),
+              );
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete),
+            onPressed: () => _confirmDelete(context, ref),
+          ),
+        ],
       ),
       body: SafeArea(
         child: ListView(
@@ -346,6 +364,34 @@ class LoanDetailScreen extends ConsumerWidget {
             color: tx.type == 'income' ? Colors.green : Colors.red,
           ),
         ),
+      ),
+    );
+  }
+
+  void _confirmDelete(BuildContext context, WidgetRef ref) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Loan'),
+        content: const Text(
+          'Delete this loan and all related transactions? This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await ref.read(loansProvider.notifier).deleteLoan(loan.id);
+              if (context.mounted) {
+                Navigator.of(context).pop();
+                Navigator.of(context).pop();
+              }
+            },
+            child: const Text('Delete'),
+          ),
+        ],
       ),
     );
   }

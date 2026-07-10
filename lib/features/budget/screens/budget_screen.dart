@@ -4,14 +4,18 @@ import 'package:smartpesa/features/budget/providers/budget_provider.dart';
 import 'package:smartpesa/features/budget/widgets/budget_card.dart';
 import 'package:smartpesa/features/budget/widgets/create_budget_sheet.dart';
 import 'package:smartpesa/features/transactions/screens/add_transaction_screen.dart';
+import 'package:smartpesa/features/budget/widgets/budget_overview_card.dart';
+import 'package:smartpesa/features/budget/widgets/budget_insights_section.dart';
 
 class BudgetScreen extends ConsumerWidget {
   const BudgetScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final budgetProgress = ref.watch(budgetProgressProvider);
     final theme = Theme.of(context);
+    final budgetProgress = ref.watch(budgetProgressProvider);
+    final overview = ref.watch(monthlyOverviewProvider);
+    final insights = ref.watch(budgetInsightsProvider);
 
     return Builder(
       builder: (parentContext) => Scaffold(
@@ -22,27 +26,37 @@ class BudgetScreen extends ConsumerWidget {
             onPressed: () => Scaffold.of(parentContext).openDrawer(),
           ),
           actions: [
-          if (budgetProgress.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.add),
-              onPressed: () => _showCreateBudgetSheet(context),
-              tooltip: 'Create Budget',
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: budgetProgress.isEmpty
-            ? _buildEmptyState(context, theme)
-            : ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: budgetProgress.length,
-                itemBuilder: (context, index) {
-                  return BudgetCard(progress: budgetProgress[index]);
-                },
+            if (budgetProgress.isNotEmpty)
+              IconButton(
+                icon: const Icon(Icons.add),
+                onPressed: () => _showCreateBudgetSheet(context),
+                tooltip: 'Create Budget',
               ),
+          ],
+        ),
+        body: SafeArea(
+          child: budgetProgress.isEmpty && insights.isEmpty
+              ? _buildEmptyState(context, theme)
+              : ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (overview.totalBudgeted > 0)
+                      BudgetOverviewCard(overview: overview),
+                    BudgetInsightsSection(
+                      insights: insights,
+                      onSuggestedAmountTap: (insight) => _showCreateBudgetSheet(
+                        context,
+                        prefillCategory: insight.category,
+                        prefillAmount: insight.suggestedAmount,
+                      ),
+                    ),
+                    ...budgetProgress.map((p) => BudgetCard(progress: p)),
+                  ],
+                ),
+        ),
+        floatingActionButton: _buildFABs(context),
       ),
-      floatingActionButton: _buildFABs(context),
-    ));
+    );
   }
 
   Widget _buildEmptyState(BuildContext context, ThemeData theme) {
@@ -84,11 +98,18 @@ class BudgetScreen extends ConsumerWidget {
     );
   }
 
-  void _showCreateBudgetSheet(BuildContext context) {
+  void _showCreateBudgetSheet(
+    BuildContext context, {
+    String? prefillCategory,
+    double? prefillAmount,
+  }) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => const CreateBudgetSheet(),
+      builder: (_) => CreateBudgetSheet(
+        prefillCategory: prefillCategory,
+        prefillAmount: prefillAmount,
+      ),
     );
   }
 
@@ -114,9 +135,7 @@ class BudgetScreen extends ConsumerWidget {
         FloatingActionButton(
           onPressed: () {
             Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const AddTransactionScreen(),
-              ),
+              MaterialPageRoute(builder: (_) => const AddTransactionScreen()),
             );
           },
           backgroundColor: Theme.of(context).colorScheme.primary,

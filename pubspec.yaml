@@ -36,15 +36,18 @@ dependencies:
   shared_preferences: ^2.3.5
 
   # Package info
-  package_info_plus: ^8.1.2
+  package_info_plus: ^10.2.0
 
   # File handling for import/export
   file_selector: ^1.0.0
+  dropdown_button2: ^3.1.0
+  persistent_bottom_nav_bar_v2: ^6.3.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.13.1
 
   # Code generation
   build_runner: ^2.4.14

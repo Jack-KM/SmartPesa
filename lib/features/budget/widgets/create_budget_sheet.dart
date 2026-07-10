@@ -4,11 +4,17 @@ import 'package:intl/intl.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/budget/providers/budget_provider.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
-import 'package:drift/drift.dart' as drift;
 import 'package:smartpesa/core/utils/category_icons.dart';
 
 class CreateBudgetSheet extends ConsumerStatefulWidget {
-  const CreateBudgetSheet({super.key});
+  final String? prefillCategory;
+  final double? prefillAmount;
+
+  const CreateBudgetSheet({
+    super.key,
+    this.prefillCategory,
+    this.prefillAmount,
+  });
 
   @override
   ConsumerState<CreateBudgetSheet> createState() => _CreateBudgetSheetState();
@@ -16,8 +22,10 @@ class CreateBudgetSheet extends ConsumerStatefulWidget {
 
 class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
   Category? _selectedCategory;
+  Budget? _existingBudget; // null = creating new, non-null = editing this row
   double? _suggestedAmount;
   bool _isCalculating = false;
+  bool _didPrefill = false;
   final _amountController = TextEditingController();
 
   @override
@@ -26,9 +34,13 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
     super.dispose();
   }
 
-  Future<void> _onCategorySelected(Category category) async {
+  Future<void> _onCategorySelected(
+    Category category, {
+    Budget? existingBudget,
+  }) async {
     setState(() {
       _selectedCategory = category;
+      _existingBudget = existingBudget;
       _isCalculating = true;
       _suggestedAmount = null;
       _amountController.clear();
@@ -36,7 +48,10 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
 
     // Calculate suggested amount
     final transactions = await ref.read(transactionsProvider.future);
-    final suggested = await calculateSuggestedBudget(category.name, transactions);
+    final suggested = await calculateSuggestedBudget(
+      category.name,
+      transactions,
+    );
 
     if (mounted) {
       setState(() {
@@ -49,11 +64,42 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
     }
   }
 
+  /// Handles prefill from a BudgetInsight (category name + suggested amount).
+  /// Runs once categories/budgets have loaded, since we need the real
+  /// [Category] (and possibly [Budget]) objects, not just names.
+  void _maybeApplyPrefill(List<Category> categories, List<Budget> budgets) {
+    if (_didPrefill || widget.prefillCategory == null) return;
+    _didPrefill = true;
+
+    final matchedCategory = categories
+        .where((c) => c.name == widget.prefillCategory)
+        .cast<Category?>()
+        .firstWhere((c) => c != null, orElse: () => null);
+
+    if (matchedCategory == null) return;
+
+    final matchedBudget = budgets
+        .where((b) => b.category == widget.prefillCategory)
+        .cast<Budget?>()
+        .firstWhere((b) => b != null, orElse: () => null);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _onCategorySelected(matchedCategory, existingBudget: matchedBudget);
+      // Prefer the insight's suggested amount over the generic
+      // calculateSuggestedBudget() result, since it's context-specific.
+      if (widget.prefillAmount != null && mounted) {
+        setState(() {
+          _amountController.text = widget.prefillAmount!.toStringAsFixed(0);
+        });
+      }
+    });
+  }
+
   Future<void> _saveBudget() async {
     if (_selectedCategory == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a category')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please select a category')));
       return;
     }
 
@@ -66,17 +112,30 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
     }
 
     final database = ref.read(databaseProvider);
-    await database.insertBudget(
-      BudgetsCompanion.insert(
-        category: _selectedCategory!.name,
-        monthlyLimit: amount,
-      ),
-    );
+
+    if (_existingBudget != null) {
+      await database.updateBudget(
+        _existingBudget!.copyWith(monthlyLimit: amount),
+      );
+    } else {
+      await database.insertBudget(
+        BudgetsCompanion.insert(
+          category: _selectedCategory!.name,
+          monthlyLimit: amount,
+        ),
+      );
+    }
 
     if (mounted) {
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Budget created for ${_selectedCategory!.name}')),
+        SnackBar(
+          content: Text(
+            _existingBudget != null
+                ? 'Budget updated for ${_selectedCategory!.name}'
+                : 'Budget created for ${_selectedCategory!.name}',
+          ),
+        ),
       );
     }
   }
@@ -86,7 +145,10 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
     final theme = Theme.of(context);
     final categoriesAsync = ref.watch(categoriesByTypeProvider('expense'));
     final budgetsAsync = ref.watch(budgetsProvider);
-    final currencyFormat = NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
+    final currencyFormat = NumberFormat.currency(
+      symbol: 'KES ',
+      decimalDigits: 0,
+    );
 
     return DraggableScrollableSheet(
       initialChildSize: 0.7,
@@ -107,19 +169,26 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  color: theme.colorScheme.onSurfaceVariant.withValues(
+                    alpha: 0.4,
+                  ),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
 
               // Header
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 8,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Create Budget',
+                      _existingBudget != null
+                          ? 'Update Budget'
+                          : 'Create Budget',
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -153,14 +222,29 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                       data: (categories) {
                         return budgetsAsync.when(
                           data: (budgets) {
-                            // Filter out categories that already have budgets
-                            final existingCategories = budgets.map((b) => b.category).toSet();
-                            final availableCategories =
-                                categories.where((c) => !existingCategories.contains(c.name)).toList();
+                            _maybeApplyPrefill(categories, budgets);
+
+                            final existingCategories = budgets
+                                .map((b) => b.category)
+                                .toSet();
+
+                            // Categories with no budget yet, plus — if we're
+                            // prefilling an edit — the one category being
+                            // edited, even though it already has a budget.
+                            final availableCategories = categories.where((c) {
+                              final hasBudget = existingCategories.contains(
+                                c.name,
+                              );
+                              final isPrefillTarget =
+                                  c.name == widget.prefillCategory;
+                              return !hasBudget || isPrefillTarget;
+                            }).toList();
 
                             if (availableCategories.isEmpty) {
                               return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 16),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
                                 child: Text(
                                   'All expense categories already have budgets',
                                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -174,7 +258,15 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                               spacing: 8,
                               runSpacing: 8,
                               children: availableCategories.map((category) {
-                                final isSelected = _selectedCategory?.id == category.id;
+                                final isSelected =
+                                    _selectedCategory?.id == category.id;
+                                final matchedBudget = budgets
+                                    .where((b) => b.category == category.name)
+                                    .cast<Budget?>()
+                                    .firstWhere(
+                                      (b) => b != null,
+                                      orElse: () => null,
+                                    );
                                 return FilterChip(
                                   selected: isSelected,
                                   label: Row(
@@ -188,7 +280,10 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                                       Text(category.name),
                                     ],
                                   ),
-                                  onSelected: (_) => _onCategorySelected(category),
+                                  onSelected: (_) => _onCategorySelected(
+                                    category,
+                                    existingBudget: matchedBudget,
+                                  ),
                                 );
                               }).toList(),
                             );
@@ -283,7 +378,9 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                           border: OutlineInputBorder(),
                           helperText: 'You can adjust the suggested amount',
                         ),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: false),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: false,
+                        ),
                       ),
                     ],
                   ],
@@ -296,7 +393,11 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                   padding: const EdgeInsets.all(24),
                   child: FilledButton(
                     onPressed: _saveBudget,
-                    child: const Text('Create Budget'),
+                    child: Text(
+                      _existingBudget != null
+                          ? 'Update Budget'
+                          : 'Create Budget',
+                    ),
                   ),
                 ),
             ],

@@ -1,87 +1,151 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:smartpesa/data/db/database.dart';
+import 'package:smartpesa/features/loans/providers/loans_provider.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
+import 'package:smartpesa/features/transactions/screens/add_transaction_screen.dart';
 import 'package:smartpesa/core/utils/category_icons.dart';
 
-class TransactionDetailScreen extends ConsumerWidget {
+class TransactionDetailScreen extends ConsumerStatefulWidget {
   final int transactionId;
 
   const TransactionDetailScreen({super.key, required this.transactionId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TransactionDetailScreen> createState() =>
+      _TransactionDetailScreenState();
+}
+
+class _TransactionDetailScreenState
+    extends ConsumerState<TransactionDetailScreen> {
+  // Guards against the auto-pop (triggered when the transaction disappears
+  // from the stream) firing on top of a manual pop we've already done.
+  bool _isDeleting = false;
+
+  @override
+  Widget build(BuildContext context) {
     final transactionsAsync = ref.watch(transactionsProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
     final accountsAsync = ref.watch(accountsProvider);
     final theme = Theme.of(context);
 
+    // Combine all three AsyncValues into one so we only handle
+    // loading/error state once instead of three nested `.when()` calls.
+    final combined = _combine(
+      transactionsAsync,
+      categoriesAsync,
+      accountsAsync,
+    );
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Transaction Details'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit),
-            onPressed: () {
-              // TODO: Navigate to edit transaction screen
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Edit feature coming soon')),
-              );
-            },
+          combined.maybeWhen(
+            data: (data) => IconButton(
+              icon: const Icon(Icons.edit),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        AddTransactionScreen(transaction: data?.transaction),
+                  ),
+                );
+              },
+            ),
+            orElse: () => const SizedBox.shrink(),
           ),
-          IconButton(
-            icon: const Icon(Icons.delete),
-            onPressed: () {
-              _showDeleteConfirmation(context, ref);
-            },
+          combined.maybeWhen(
+            data: (_) => IconButton(
+              icon: const Icon(Icons.delete),
+              onPressed: _isDeleting
+                  ? null
+                  : () => _showDeleteConfirmation(context),
+            ),
+            orElse: () => const SizedBox.shrink(),
           ),
         ],
       ),
-      body: transactionsAsync.when(
-        data: (transactions) {
-          // Check if transaction still exists (handles deletion case)
-          final matches = transactions.where((t) => t.id == transactionId);
-          if (matches.isEmpty) {
-            // Transaction was deleted, navigate back
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (context.mounted) {
-                Navigator.of(context).pop();
-              }
-            });
-            return const Center(
-              child: Text('Transaction not found'),
-            );
+      body: combined.when(
+        data: (data) {
+          if (data == null) {
+            // Only auto-pop if this wasn't caused by our own delete flow.
+            if (!_isDeleting) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (context.mounted) Navigator.of(context).pop();
+              });
+            }
+            return const Center(child: Text('Transaction not found'));
           }
-
-          final transaction = matches.first;
-
-          return categoriesAsync.when(
-            data: (categories) {
-              final categoryMap = {for (var c in categories) c.name: c.icon};
-              final categoryIcon = categoryMap[transaction.category] ?? 'more_horiz';
-
-              return accountsAsync.when(
-                data: (accounts) {
-                  // Safely handle missing account
-                  final accountMatches = accounts.where((a) => a.id == transaction.accountId);
-                  if (accountMatches.isEmpty) {
-                    return const Center(child: Text('Account not found'));
-                  }
-                  final account = accountMatches.first;
-
-                  return _buildContent(context, theme, transaction, categoryIcon, account);
-                },
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, __) => const Center(child: Text('Error loading account')),
-              );
-            },
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, __) => const Center(child: Text('Error loading categories')),
+          return _buildContent(
+            context,
+            theme,
+            data.transaction,
+            data.categoryIcon,
+            data.account,
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => const Center(child: Text('Transaction not found')),
+        error: (e, _) => Center(child: Text('Error loading transaction: $e')),
+      ),
+    );
+  }
+
+  /// Merges transaction + category icon + account lookups into a single
+  /// AsyncValue<_DetailData?>. Returns data=null when the transaction
+  /// no longer exists (e.g. it was just deleted).
+  AsyncValue<_DetailData?> _combine(
+    AsyncValue<List<Transaction>> transactionsAsync,
+    AsyncValue<List<Category>> categoriesAsync,
+    AsyncValue<List<Account>> accountsAsync,
+  ) {
+    if (transactionsAsync.isLoading ||
+        categoriesAsync.isLoading ||
+        accountsAsync.isLoading) {
+      return const AsyncValue.loading();
+    }
+
+    final error = transactionsAsync.hasError
+        ? transactionsAsync
+        : categoriesAsync.hasError
+            ? categoriesAsync
+            : accountsAsync.hasError
+                ? accountsAsync
+                : null;
+    if (error != null) {
+      return AsyncValue.error(error.error!, error.stackTrace!);
+    }
+
+    final transactions = transactionsAsync.requireValue;
+    final categories = categoriesAsync.requireValue;
+    final accounts = accountsAsync.requireValue;
+
+    final transaction = transactions
+        .firstWhereOrNull((t) => t.id == widget.transactionId);
+    if (transaction == null) {
+      return const AsyncValue.data(null);
+    }
+
+    final categoryMap = {for (final c in categories) c.name: c.icon};
+    final categoryIcon = categoryMap[transaction.category] ?? 'more_horiz';
+
+    final account =
+        accounts.firstWhereOrNull((a) => a.id == transaction.accountId);
+    if (account == null) {
+      // Data integrity issue rather than "not found" - surface as error.
+      return AsyncValue.error(
+        'Account not found for this transaction',
+        StackTrace.current,
+      );
+    }
+
+    return AsyncValue.data(
+      _DetailData(
+        transaction: transaction,
+        categoryIcon: categoryIcon,
+        account: account,
       ),
     );
   }
@@ -93,19 +157,23 @@ class TransactionDetailScreen extends ConsumerWidget {
     String categoryIcon,
     Account account,
   ) {
-    final currencyFormat = NumberFormat.currency(symbol: 'KES ', decimalDigits: 2);
-    final dateFormat = DateFormat('EEEE, MMMM d, yyyy'); // "Monday, March 25, 2026"
-    final timeFormat = DateFormat('h:mm a'); // "5:27 PM"
+    final currencyFormat =
+        NumberFormat.currency(symbol: 'KES ', decimalDigits: 2);
+    final dateFormat = DateFormat('EEEE, MMMM d, yyyy');
+    final timeFormat = DateFormat('h:mm a');
 
     final isIncome = transaction.type == 'income';
     final totalAmount = transaction.amount + transaction.fee;
+    // TODO: move income/expense colors into a ThemeExtension so they
+    // adapt to dark mode / your M-Pesa green (#1D9E75) brand palette
+    // instead of raw Colors.green / Colors.red.
+    final semanticColor = isIncome ? Colors.green : Colors.red;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Category icon and name
           Center(
             child: Column(
               children: [
@@ -125,25 +193,21 @@ class TransactionDetailScreen extends ConsumerWidget {
                 const SizedBox(height: 16),
                 Text(
                   transaction.category,
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: theme.textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   isIncome ? 'Income' : 'Expense',
                   style: theme.textTheme.bodyLarge?.copyWith(
-                    color: isIncome ? Colors.green : Colors.red,
+                    color: semanticColor,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
             ),
           ),
-
           const SizedBox(height: 32),
-
-          // Amount breakdown card
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -152,7 +216,6 @@ class TransactionDetailScreen extends ConsumerWidget {
             ),
             child: Column(
               children: [
-                // Amount
                 _buildDetailRow(
                   theme,
                   'Amount',
@@ -160,30 +223,23 @@ class TransactionDetailScreen extends ConsumerWidget {
                   isLarge: true,
                 ),
                 const SizedBox(height: 12),
-
-                // Transaction fee (SEPARATE from amount)
                 _buildDetailRow(
                   theme,
                   'Transaction Fee',
                   currencyFormat.format(transaction.fee),
                 ),
                 const Divider(height: 24),
-
-                // Total
                 _buildDetailRow(
                   theme,
                   'Total',
                   currencyFormat.format(totalAmount),
                   isLarge: true,
-                  color: isIncome ? Colors.green : Colors.red,
+                  color: semanticColor,
                 ),
               ],
             ),
           ),
-
           const SizedBox(height: 24),
-
-          // Transaction details
           _buildInfoSection(theme, 'Account', account.name),
           const SizedBox(height: 16),
           _buildInfoSection(
@@ -197,7 +253,6 @@ class TransactionDetailScreen extends ConsumerWidget {
             'Time',
             timeFormat.format(transaction.timestamp),
           ),
-
           if (transaction.balance != null) ...[
             const SizedBox(height: 16),
             _buildInfoSection(
@@ -206,14 +261,12 @@ class TransactionDetailScreen extends ConsumerWidget {
               currencyFormat.format(transaction.balance!),
             ),
           ],
-
           if (transaction.note != null && transaction.note!.isNotEmpty) ...[
             const SizedBox(height: 24),
             Text(
               'Note',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             Container(
@@ -223,10 +276,7 @@ class TransactionDetailScreen extends ConsumerWidget {
                 color: theme.colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Text(
-                transaction.note!,
-                style: theme.textTheme.bodyLarge,
-              ),
+              child: Text(transaction.note!, style: theme.textTheme.bodyLarge),
             ),
           ],
         ],
@@ -246,16 +296,16 @@ class TransactionDetailScreen extends ConsumerWidget {
       children: [
         Text(
           label,
-          style: (isLarge ? theme.textTheme.titleMedium : theme.textTheme.bodyLarge)?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style:
+              (isLarge ? theme.textTheme.titleMedium : theme.textTheme.bodyLarge)
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
         Text(
           value,
-          style: (isLarge ? theme.textTheme.headlineSmall : theme.textTheme.bodyLarge)?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: color,
-          ),
+          style: (isLarge
+                  ? theme.textTheme.headlineSmall
+                  : theme.textTheme.bodyLarge)
+              ?.copyWith(fontWeight: FontWeight.bold, color: color),
         ),
       ],
     );
@@ -275,41 +325,82 @@ class TransactionDetailScreen extends ConsumerWidget {
         const SizedBox(height: 4),
         Text(
           value,
-          style: theme.textTheme.bodyLarge?.copyWith(
-            fontWeight: FontWeight.w500,
-          ),
+          style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
         ),
       ],
     );
   }
 
-  void _showDeleteConfirmation(BuildContext context, WidgetRef ref) {
+  void _showDeleteConfirmation(BuildContext context) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Transaction'),
-        content: const Text('Are you sure you want to delete this transaction? This action cannot be undone.'),
+        content: const Text(
+          'Are you sure you want to delete this transaction? This action cannot be undone.',
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () async {
-              final database = ref.read(databaseProvider);
-              await database.deleteTransaction(transactionId);
-              if (context.mounted) {
-                Navigator.of(context).pop(); // Close dialog
-                Navigator.of(context).pop(); // Close detail screen
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Transaction deleted')),
-                );
-              }
-            },
+            onPressed: () => _handleDelete(dialogContext),
             child: const Text('Delete'),
           ),
         ],
       ),
     );
   }
+
+  Future<void> _handleDelete(BuildContext dialogContext) async {
+    // Capture everything we need from context BEFORE any await or pop,
+    // since the widget tree can change/dispose mid-async-gap.
+    final rootNavigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final database = ref.read(databaseProvider);
+
+    setState(() => _isDeleting = true);
+
+    try {
+      final transaction = await database.getTransactionById(widget.transactionId);
+      final loanId = transaction.loanId;
+
+      await database.deleteTransaction(widget.transactionId);
+
+      if (loanId != null) {
+        await ref.read(loansProvider.notifier).refreshLoanStatus(loanId);
+      }
+
+      // Close dialog, then close the detail screen — exactly two pops,
+      // and _isDeleting stops the reactive "not found" branch from
+      // trying to pop a third time.
+      Navigator.of(dialogContext).pop();
+      rootNavigator.pop();
+
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Transaction deleted')),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isDeleting = false);
+        Navigator.of(dialogContext).pop();
+        messenger.showSnackBar(
+          SnackBar(content: Text('Failed to delete transaction: $e')),
+        );
+      }
+    }
+  }
+}
+
+class _DetailData {
+  final Transaction transaction;
+  final String categoryIcon;
+  final Account account;
+
+  _DetailData({
+    required this.transaction,
+    required this.categoryIcon,
+    required this.account,
+  });
 }
