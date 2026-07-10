@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/constants/app_strings.dart';
 import 'core/theme/app_theme.dart';
 import 'core/providers/theme_provider.dart';
 import 'features/main/main_scaffold.dart';
 import 'features/onboarding/presentation/pages/onboarding_page.dart';
+import 'features/onboarding/presentation/pages/splash_screen.dart';
 import 'shared/services/local_storage_service.dart';
 
 void main() async {
@@ -44,13 +46,16 @@ class SmartPesaApp extends ConsumerWidget {
     final themeSettings = ref.watch(themeSettingsProvider);
 
     return MaterialApp(
-      title: 'SmartPesa',
+      title: AppStrings.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(themeSettings.accentColor),
       darkTheme: AppTheme.dark(themeSettings.accentColor),
       themeMode: themeSettings.themeMode,
-      initialRoute: hasSeenOnboarding ? '/dashboard' : '/onboarding',
+      initialRoute: '/splash',
       routes: {
+        '/splash': (_) => SplashScreen(
+              nextRoute: hasSeenOnboarding ? '/dashboard' : '/onboarding',
+            ),
         '/onboarding': (_) => const OnboardingPage(),
         '/dashboard': (_) => const MainScaffold(),
       },

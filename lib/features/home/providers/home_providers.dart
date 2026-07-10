@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
+import 'package:smartpesa/features/settings/providers/user_profile_provider.dart';
 
 /// Statistics for the home screen
 class HomeStats {
@@ -117,12 +118,14 @@ final homeStatsProvider = Provider<HomeStats>((ref) {
 });
 
 /// Provider for recent transactions (last N transactions)
-final recentTransactionsProvider = Provider.family<List<Transaction>, int>((ref, limit) {
+final recentTransactionsProvider =
+    Provider.family<List<Transaction>, int>((ref, limit) {
   final transactionsAsync = ref.watch(transactionsProvider);
 
   return transactionsAsync.when(
     data: (transactions) {
-      final sorted = [...transactions]..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      final sorted = [...transactions]
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
       return sorted.take(limit).toList();
     },
     loading: () => [],
@@ -217,9 +220,15 @@ class DailyTipNotifier extends StateNotifier<DailyTip> {
 }
 
 /// Provider for daily finance tip (updates once per day)
-final dailyTipProvider = StateNotifierProvider<DailyTipNotifier, DailyTip>((ref) {
+final dailyTipProvider =
+    StateNotifierProvider<DailyTipNotifier, DailyTip>((ref) {
   return DailyTipNotifier();
 });
 
 /// Provider for user's name (used in greeting)
-final userNameProvider = StateProvider<String>((ref) => 'User');
+/// Reads from the user profile so changes in Settings → Profile
+/// automatically update the home screen greeting.
+final userNameProvider = Provider<String>((ref) {
+  final profile = ref.watch(userProfileProvider);
+  return profile.name;
+});
