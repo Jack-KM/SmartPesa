@@ -29,11 +29,11 @@ class AccountsList extends ConsumerWidget {
           data: (transactions) =>
               _AccountsCarousel(accounts: accounts, transactions: transactions),
           loading: () => const _AccountsLoadingState(),
-          error: (_, __) => const _EmptyAccountsState(),
+          error: (_, _) => const _EmptyAccountsState(),
         );
       },
       loading: () => const _AccountsLoadingState(),
-      error: (_, __) => const _EmptyAccountsState(),
+      error: (_, _) => const _EmptyAccountsState(),
     );
   }
 }
@@ -73,7 +73,7 @@ class _AccountsCarousel extends StatelessWidget {
         clipBehavior: Clip.none,
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
         itemCount: accounts.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 14),
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
         itemBuilder: (context, index) {
           final account = accounts[index];
           final balance = _calculateAccountBalance(account, transactions);
@@ -258,8 +258,8 @@ class _AccountsLoadingState extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
         itemCount: 3,
-        separatorBuilder: (_, __) => const SizedBox(width: 14),
-        itemBuilder: (_, __) => const _AccountCardSkeleton(),
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (_, _) => const _AccountCardSkeleton(),
       ),
     );
   }

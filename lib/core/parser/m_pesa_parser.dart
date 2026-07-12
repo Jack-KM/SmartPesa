@@ -1,38 +1,32 @@
 import 'package:smartpesa/data/models/parsed_transaction.dart';
 import 'package:smartpesa/data/models/transaction_type.dart';
 
-/// Result of parsing an M-Pesa SMS message
+/// Result of parsing an M-Pesa SMS message.
 class ParseResult {
   final bool success;
   final ParsedTransaction? transaction;
   final String? errorMessage;
 
-  /// Success case
   ParseResult.success(this.transaction)
       : success = true,
         errorMessage = null;
 
-  /// Failure case (malformed/unrecognized message)
   ParseResult.failure(this.errorMessage)
       : success = false,
         transaction = null;
 
   @override
-  String toString() =>
-      success ? 'ParseResult.success($transaction)' : 'ParseResult.failure($errorMessage)';
+  String toString() => success
+      ? 'ParseResult.success($transaction)'
+      : 'ParseResult.failure($errorMessage)';
 }
 
 /// Comprehensive parser for Safaricom M-Pesa SMS messages.
 ///
-/// Handles all current M-Pesa scenarios including:
-/// - Core transfers (send, receive, withdraw, deposit)
-/// - Merchant payments (Buy Goods, Paybill, Pochi la Biashara, Online)
-/// - Financial products (M-Shwari, KCB M-Pesa, Fuliza)
-/// - ATM withdrawals, bank transfers, airtime
-/// - Reversals, salary, betting, international remittance
-/// - Balance enquiries and more
+/// Handles long-form (traditional SMS) and short-form (My OneApp) formats,
+/// including Fuliza, M-Shwari, KCB M-Pesa, Buy Goods, Paybill, airtime,
+/// agent transactions, reversals, salary, betting, and balance enquiries.
 ///
-/// Usage:
 /// ```dart
 /// final result = MPesaParser.parse(smsText);
 /// if (result.success) {
@@ -40,1193 +34,149 @@ class ParseResult {
 /// }
 /// ```
 class MPesaParser {
-  // ─── Core Amount Patterns ───
+  MPesaParser._();
 
-  /// Matches "Ksh1,234.56" or "Ksh500" - the standard M-Pesa amount format
-  static final _amountPattern = RegExp(
-    r'Ksh([\d,]+\.?\d{0,2})',
+  // ── Core regex patterns ──────────────────────────────────────
+
+  /// Amount: Ksh50.00, Ksh 50.00, KSH.50, Ksh1,234.56
+  static final _amountRe = RegExp(
+    r'Ksh\s*\.?\s*([\d,]+\.?\d{0,2})',
     caseSensitive: false,
   );
 
-  /// Matches amounts that might appear without the "Ksh" prefix in some contexts
-  static final _bareAmountPattern = RegExp(
-    r'(?:amount|sum|total)\s+(?:of\s+)?Ksh([\d,]+\.?\d{0,2})',
+  /// Confirmation code: first word of the message (10 alphanumeric chars)
+  static final _refRe = RegExp(r'^([A-Z0-9]{8,12})\s', caseSensitive: true);
+
+  /// Balance: "New M-PESA balance is Ksh1,234.56"
+  static final _balanceRe = RegExp(
+    r'(?:new\s+)?M-?PESA\s+balance\s+(?:is\s+)?Ksh\s*\.?\s*([\d,]+\.?\d{0,2})',
     caseSensitive: false,
   );
 
-  // ─── Fee/Cost Patterns ───
-
-  /// Matches transaction cost with various formats
-  /// Handles: "Transaction cost, Ksh10.00", "Transaction cost Ksh0.00", "Transaction cost: Ksh15.00"
-  static final _costPattern = RegExp(
-    r'Transaction cost[,:\s]*Ksh([\d,]+\.?\d{0,2})',
+  /// Transaction fee: "Transaction cost, Ksh10.00" or "Transaction cost Ksh0"
+  static final _feeRe = RegExp(
+    r'(?:transaction\s+cost|transaction\s+fee)[,\s]*Ksh\s*\.?\s*([\d,]+\.?\d{0,2})',
     caseSensitive: false,
   );
 
-  /// Alternative cost patterns (some older messages)
-  static final _altCostPattern = RegExp(
-    r'(?:cost|fee|charge)[,:\s]+Ksh([\d,]+\.?\d{0,2})',
+  /// Access fee (Fuliza): "Access Fee charged Ksh 0.50"
+  static final _accessFeeRe = RegExp(
+    r'access\s+fee\s+charged\s+Ksh\s*\.?\s*([\d,]+\.?\d{0,2})',
     caseSensitive: false,
   );
 
-  // ─── Balance Patterns ───
-
-  /// Matches "New M-PESA balance is Ksh1,234.56" (various capitalizations)
-  static final _newBalancePattern = RegExp(
-    r'(?:new\s+)?M-?PESA\s+balance\s+(?:is\s+)?Ksh([\d,]+\.?\d{0,2})',
+  /// Daily limit remaining
+  static final _dailyLimitRe = RegExp(
+    r'(?:amount\s+you\s+can\s+transact\s+within\s+the\s+day\s+is|daily\s+limit)[:\s]*(?:Ksh)?([\d,]+\.?\d{0,2})',
     caseSensitive: false,
   );
 
-  /// Matches M-Shwari balance
-  static final _mshwariBalancePattern = RegExp(
-    r'M-?Shwari\s+(?:account\s+)?balance\s+(?:is\s+)?Ksh([\d,]+\.?\d{0,2})',
-    caseSensitive: false,
+  /// Phone number: 07XX, 01XX, +2547XX, +2541XX, masked 0758***343
+  static final _phoneRe = RegExp(
+    r'(?:\+254|0)([17]\d{2}[\d*]{3}[\d*]{3})',
   );
 
-  /// Matches KCB M-Pesa balance
-  static final _kcbBalancePattern = RegExp(
-    r'KCB\s+M-?PESA\s+(?:account\s+)?balance\s+(?:is\s+)?Ksh([\d,]+\.?\d{0,2})',
-    caseSensitive: false,
-  );
-
-  // ─── Identity Patterns ───
-
-  /// Kenyan phone number patterns (07XX, 01XX, +2547XX, +2541XX)
-  static final _phonePattern = RegExp(
-    r'(?:\+254|0)([17]\d{8})',
-  );
-
-  /// Confirmation code pattern (e.g., "S12345ABCD", "XXX123XXX", "QL8ABC123DE")
-  static final _confirmationCodePattern = RegExp(
-    r'\b([A-Z0-9]{7,12})\b',
-  );
-
-  /// Till number pattern (typically 6 digits, sometimes shown as "Till Number 123456")
-  static final _tillNumberPattern = RegExp(
-    r'(?:till\s*(?:number)?[:\s#]*)(\d{4,8})',
-    caseSensitive: false,
-  );
-
-  /// Paybill account number pattern
-  static final _accountNumberPattern = RegExp(
-    r'for\s+account\s+([A-Za-z0-9\-/_#@.]+)',
-    caseSensitive: false,
-  );
-
-  // ─── Timestamp Pattern ───
-
-  /// Matches "on 30/6/26 at 11:08 PM" or "on 30/06/2026 at 11:08 PM"
-  static final _timestampPattern = RegExp(
+  /// Date format 1: "on 9/7/26 at 2:33 PM" or "on 30/06/2026 at 11:08 PM"
+  static final _dateShortRe = RegExp(
     r'on\s+(\d{1,2})/(\d{1,2})/(\d{2,4})\s+at\s+(\d{1,2}):(\d{2})\s*(AM|PM)',
     caseSensitive: false,
   );
 
-  // ─── Fuliza Patterns ───
-
-  /// Matches Fuliza amount used in a transaction
-  static final _fulizaAmountPattern = RegExp(
-    r'Fuliza\s+M-?PESA\s+(?:amount\s+)?(?:is\s+)?Ksh([\d,]+\.?\d{0,2})',
+  /// Date format 2: "on 9th Jul 2026 at 2:33 pm" or "on 7th Jul 2026 at 11:57 am"
+  static final _dateLongRe = RegExp(
+    r'on\s+(\d{1,2})(?:st|nd|rd|th)\s+(\w{3})\s+(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*(am|pm)',
     caseSensitive: false,
   );
 
-  /// Matches outstanding Fuliza balance
-  static final _fulizaOutstandingPattern = RegExp(
-    r'(?:outstanding\s+)?Fuliza\s+M-?PESA\s+(?:balance\s+)?(?:is\s+)?Ksh([\d,]+\.?\d{0,2})',
+  /// Till number
+  static final _tillRe = RegExp(
+    r'(?:till\s*(?:number)?|till)[:\s#]*(\d{4,8})',
     caseSensitive: false,
   );
 
-  // ─── Daily Limit Pattern ───
-
-  /// Matches "Amount you can transact within the day is 299,000.00"
-  static final _dailyLimitPattern = RegExp(
-    r'Amount you can transact within the day is\s+(?:Ksh)?([\d,]+\.?\d{0,2})',
+  /// Paybill account number: "for account 254715485059"
+  static final _accountRe = RegExp(
+    r'for\s+account\s+([A-Za-z0-9\-/_#@.]+)',
     caseSensitive: false,
   );
 
-  // ─── M-Shwari Specific Patterns ───
-
-  static final _mshwariDepositPattern = RegExp(
-    r'(?:from\s+M-?PESA\s+to\s+M-?Shwari|to\s+M-?Shwari\s+account)',
+  /// Fuliza outstanding: "Total Fuliza M-PESA outstanding amount is Ksh710.32"
+  static final _fulizaOutstandingRe = RegExp(
+    r'(?:total\s+)?fuliza\s+M-?PESA\s+(?:outstanding\s+(?:amount\s+)?)?(?:is\s+)?Ksh\s*\.?\s*([\d,]+\.?\d{0,2})',
     caseSensitive: false,
   );
 
-  static final _mshwariWithdrawPattern = RegExp(
-    r'(?:from\s+M-?Shwari\s+(?:account\s+)?to\s+M-?PESA)',
+  /// Fuliza amount: "Fuliza M-PESA amount is Ksh 50.00"
+  static final _fulizaAmountRe = RegExp(
+    r'fuliza\s+M-?PESA\s+amount\s+is\s+Ksh\s*\.?\s*([\d,]+\.?\d{0,2})',
     caseSensitive: false,
   );
 
-  static final _mshwariLoanPattern = RegExp(
-    r'(?:M-?Shwari\s+loan|loan\s+(?:from\s+)?M-?Shwari)',
-    caseSensitive: false,
-  );
+  // ── Month name lookup for long date format ──
 
-  static final _mshwariRepaymentPattern = RegExp(
-    r'(?:M-?Shwari\s+loan\s+repayment|repay\s+(?:your\s+)?M-?Shwari)',
-    caseSensitive: false,
-  );
+  static const _months = {
+    'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4,
+    'may': 5, 'jun': 6, 'jul': 7, 'aug': 8,
+    'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+  };
 
-  static final _mshwariLockPattern = RegExp(
-    r'(?:Lock\s+Savings?\s+Account|M-?Shwari\s+Lock)',
-    caseSensitive: false,
-  );
+  // ── Public API ───────────────────────────────────────────────
 
-  // ─── KCB M-Pesa Specific Patterns ───
-
-  static final _kcbDepositPattern = RegExp(
-    r'(?:from\s+M-?PESA\s+to\s+KCB\s+M-?PESA|to\s+KCB\s+M-?PESA)',
-    caseSensitive: false,
-  );
-
-  static final _kcbWithdrawPattern = RegExp(
-    r'(?:from\s+KCB\s+M-?PESA\s+to\s+M-?PESA)',
-    caseSensitive: false,
-  );
-
-  static final _kcbLoanPattern = RegExp(
-    r'(?:KCB\s+M-?PESA\s+loan|loan\s+(?:from\s+)?KCB\s+M-?PESA)',
-    caseSensitive: false,
-  );
-
-  // ─── Transaction Type Detection Keywords ───
-
-  /// Reversal indicators
-  static final _reversalPattern = RegExp(
-    r'(?:reversal|reversed|transaction\s+reversal)',
-    caseSensitive: false,
-  );
-
-  /// Salary payment indicators
-  static final _salaryPattern = RegExp(
-    r'(?:salary|wage|payment\s+from\s+employer|mshahara)',
-    caseSensitive: false,
-  );
-
-  /// Betting/gaming indicators
-  static final _bettingPattern = RegExp(
-    r'(?:bet|betting|sportpesa|betika|odibets|mozzart|1xbet|betway|shabiki|mcheza)',
-    caseSensitive: false,
-  );
-
-  /// ATM withdrawal indicators
-  static final _atmPattern = RegExp(
-    r'(?:ATM|atm)\s*(?:\w+\s*)?(?:withdraw|withdrawal)',
-  );
-
-  /// Pochi la Biashara indicator
-  static final _pochiPattern = RegExp(
-    r'Pochi\s+la\s+Biashara',
-    caseSensitive: false,
-  );
-
-  /// Lipa na M-Pesa Online indicator
-  static final _onlinePattern = RegExp(
-    r'(?:Lipa\s+na\s+M-?PESA\s+Online|online\s+payment|M-?PESA\s+Checkout)',
-    caseSensitive: false,
-  );
-
-  /// Bank transfer indicators
-  static final _bankTransferPattern = RegExp(
-    r'(?:transferred?\s+(?:to|from)\s+(?:KCB|Equity|Co-?op|Absa|Standard\s+Chartered|DTB|I\&M|NCBA|Stanbic|Barclays))',
-    caseSensitive: false,
-  );
-
-  /// Balance enquiry indicators
-  static final _balanceEnquiryPattern = RegExp(
-    r'(?:balance\s+enquiry|Your\s+M-?PESA\s+balance\s+is)',
-    caseSensitive: false,
-  );
-
-  /// Airtime purchase indicators
-  static final _airtimePattern = RegExp(
-    r'(?:bought|purchase[d]?)\s+.*airtime|airtime\s+(?:for|purchase)',
-    caseSensitive: false,
-  );
-
-  /// Request money indicators
-  static final _requestMoneyPattern = RegExp(
-    r'(?:request\s+(?:for\s+)?money|money\s+request)',
-    caseSensitive: false,
-  );
-
-  /// G.O.A.T (Goal Oriented Account Tracker) indicators
-  static final _goatPattern = RegExp(
-    r'(?:G\.?O\.?A\.?T|M-?PESA\s+Goal)',
-    caseSensitive: false,
-  );
-
-  // ─── Name/Counterparty Extraction Patterns ───
-
-  /// Pattern for send money recipient (handles mixed case, names with numbers/hyphens)
-  static final _sendToPattern = RegExp(
-    r"(?:sent|send)\s+(?:Ksh[\d,]+\.?\d*\s+)?to\s+([A-Za-z0-9\s\-'&.]+?)(?:\s+(?:\d{4}\*+\d+|\d{10}|\+254\d{9}|on\s+\d{1,2}/\d{1,2}/\d{2,4}|\(|\d{1,2}:\d{2}\s*(?:AM|PM)|$))",
-    caseSensitive: false,
-  );
-
-  /// Pattern for receive money sender
-  static final _receiveFromPattern = RegExp(
-    r"(?:received|receive[d]?)\s+(?:Ksh[\d,]+\.?\d*\s+)?from\s+([A-Za-z0-9\s\-'&.]+?)(?:\s+(?:\d{4}\*+\d+|\d{10}|\+254\d{9}|on\s+\d{1,2}/\d{1,2}/\d{2,4}|\(|Pochi|\d{1,2}:\d{2}\s*(?:AM|PM)|$))",
-    caseSensitive: false,
-  );
-
-  /// Pattern for buy goods merchant
-  static final _buyGoodsPattern = RegExp(
-    r"(?:paid|sent)\s+(?:Ksh[\d,]+\.?\d*\s+)?(?:to|for)\s+([A-Za-z0-9\s\-'&.,()]+?)(?:\s+(?:on\s+\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}:\d{2}\s*(?:AM|PM)|Till|till|\.\s*New|\.\s*Transaction|$))",
-    caseSensitive: false,
-  );
-
-  /// Pattern for paybill organization
-  static final _payBillPattern = RegExp(
-    r"(?:sent|paid)\s+(?:Ksh[\d,]+\.?\d*\s+)?to\s+([A-Za-z0-9\s\-'&.,()]+?)(?:\s+(?:\(|Pay\s*Bill|for\s+account|on\s+\d{1,2}/\d{1,2}/\d{2,4}|$))",
-    caseSensitive: false,
-  );
-
-  /// Pattern for withdrawal from agent
-  static final _withdrawFromPattern = RegExp(
-    r"(?:withdrawn|withdraw)\s+(?:Ksh[\d,]+\.?\d*\s+)?from\s+(?:agent\s+)?([A-Za-z0-9\s\-'&.,()]+?)(?:\s+(?:\d{6,}|on\s+\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}:\d{2}\s*(?:AM|PM)|$))",
-    caseSensitive: false,
-  );
-
-  /// Pattern for deposit at agent
-  static final _depositAtPattern = RegExp(
-    r"(?:deposited|deposit)\s+(?:Ksh[\d,]+\.?\d*\s+)?(?:at|to)\s+(?:agent\s+)?([A-Za-z0-9\s\-'&.,()]+?)(?:\s+(?:\d{6,}|on\s+\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}:\d{2}\s*(?:AM|PM)|$))",
-    caseSensitive: false,
-  );
-
-  /// Pattern for ATM withdrawal
-  static final _atmWithdrawPattern = RegExp(
-    r'(?:withdrawn|withdraw)\s+(?:Ksh[\d,]+\.?\d*\s+)?from\s+([A-Za-z\s]+)\s*(?:ATM|atm)',
-    caseSensitive: false,
-  );
-
-  /// Pattern for airtime recipient
-  static final _airtimeForPattern = RegExp(
-    r'airtime\s+(?:(?:for|to)\s+)?(?:\()?((?:\+254|0)?[17]\d{8})(?:\))?',
-    caseSensitive: false,
-  );
-
-  /// Pattern for bank transfer destination
-  static final _bankNamePattern = RegExp(
-    r'(?:to|from)\s+(KCB\s+M-?PESA|Equity\s+Bank|Co-?op\s+Bank|Absa\s+Bank|KCB\s+Bank|Standard\s+Chartered|DTB|I\&M\s+Bank|NCBA\s+Bank|Stanbic\s+Bank|Family\s+Bank|Barclays\s+Bank)',
-    caseSensitive: false,
-  );
-
-  // ─── Public API ───
-
-  /// Parse an M-Pesa SMS message into a structured transaction.
-  ///
-  /// Returns [ParseResult.success] with a [ParsedTransaction] if the message
-  /// is recognized and successfully parsed.
-  ///
-  /// Returns [ParseResult.failure] with an error message if:
-  /// - The message is empty
-  /// - The message is not a recognizable M-Pesa message
-  /// - Required fields (amount, type) cannot be extracted
-  ///
-  /// Example:
-  /// ```dart
-  /// final result = MPesaParser.parse(smsText);
-  /// if (result.success) {
-  ///   print('Amount: ${result.transaction!.amount}');
-  /// }
-  /// ```
+  /// Parse an M-Pesa SMS message into a [ParsedTransaction].
   static ParseResult parse(String messageText) {
-    // ─── Input validation ───
-    if (messageText.trim().isEmpty) {
-      return ParseResult.failure('Empty message');
-    }
-
     final text = messageText.trim();
+    if (text.isEmpty) return ParseResult.failure('Empty message');
 
-    // ─── Detect transaction type ───
-    final type = _detectMessageType(text);
-    if (type == null) {
-      return ParseResult.failure(
-        'Unrecognized message format. This does not appear to be a valid M-Pesa SMS.',
-      );
+    // Must look like an M-Pesa message
+    if (!isMpesaMessage(text)) {
+      return ParseResult.failure('Not a recognizable M-Pesa message');
     }
 
-    // Balance enquiry is a special case - no amount needed
+    final lower = text.toLowerCase();
+
+    // Detect transaction type
+    final type = _detectType(text, lower);
+    if (type == null) {
+      return ParseResult.failure('Could not determine transaction type');
+    }
+
+    // Balance enquiry is a special case
     if (type == TransactionType.balanceEnquiry) {
       return _parseBalanceEnquiry(text);
     }
 
     try {
-      // ─── Extract primary amount ───
-      final amount = _extractPrimaryAmount(text, type);
+      final amount = _extractAmount(text, lower, type);
       if (amount == null) {
-        return ParseResult.failure(
-          'Could not extract transaction amount. The message may be malformed or uses an unrecognized format.',
-        );
+        return ParseResult.failure('Could not extract transaction amount');
       }
 
-      // ─── Extract all fields ───
-      final fee = _extractFee(text);
-      final balance = _extractBalance(text);
-      final confirmationCode = _extractConfirmationCode(text);
-      final timestamp = _extractTimestamp(text);
-      final counterparty = _extractCounterparty(text, type);
-      final phoneNumber = _extractPhoneNumber(text);
-      final accountNumber = _extractAccountNumber(text);
-      final tillNumber = _extractTillNumber(text);
-      final fulizaAmount = _extractFulizaAmount(text);
-      final fulizaOutstanding = _extractFulizaOutstanding(text);
-      final dailyLimitRemaining = _extractDailyLimit(text);
-      final mshwariBalance = _extractMshwariBalance(text);
-      final kcbMpesaBalance = _extractKcbMpesaBalance(text);
-      final notes = _extractNotes(text, type);
-
-      return ParseResult.success(
-        ParsedTransaction(
-          type: type,
-          amount: amount,
-          fee: fee,
-          balance: balance,
-          counterparty: _cleanCounterparty(counterparty),
-          phoneNumber: phoneNumber,
-          confirmationCode: confirmationCode,
-          timestamp: timestamp,
-          accountNumber: accountNumber,
-          tillNumber: tillNumber,
-          fulizaAmount: fulizaAmount,
-          fulizaOutstanding: fulizaOutstanding,
-          dailyLimitRemaining: dailyLimitRemaining,
-          mshwariBalance: mshwariBalance,
-          kcbMpesaBalance: kcbMpesaBalance,
-          rawMessage: text,
-          notes: notes,
-        ),
-      );
-    } catch (e, stackTrace) {
-      return ParseResult.failure(
-        'Parse error: ${e.toString()}\nStack trace: $stackTrace',
-      );
-    }
-  }
-
-  // ─── Transaction Type Detection ───
-
-  /// Detect the transaction type from message content.
-  ///
-  /// Uses a priority-based approach where more specific patterns are checked
-  /// before general ones to avoid misclassification.
-  static TransactionType? _detectMessageType(String text) {
-    final lower = text.toLowerCase();
-
-    // ─── Check for non-transaction types first ───
-
-    // Balance enquiry (no transaction)
-    if (_balanceEnquiryPattern.hasMatch(text)) {
-      return TransactionType.balanceEnquiry;
-    }
-
-    // ─── Check reversals early (they reference other transactions) ───
-    if (_reversalPattern.hasMatch(text)) {
-      return TransactionType.reversal;
-    }
-
-    // ─── Check financial products (very specific patterns) ───
-
-    // M-Shwari Lock Savings
-    if (_mshwariLockPattern.hasMatch(text)) {
-      if (lower.contains('from m-pesa') || lower.contains('to lock')) {
-        return TransactionType.mshwariLockDeposit;
-      }
-      if (lower.contains('to m-pesa') || lower.contains('from lock')) {
-        return TransactionType.mshwariLockWithdraw;
-      }
-      return TransactionType.mshwariDeposit; // fallback
-    }
-
-    // M-Shwari (check before general patterns)
-    if (_mshwariDepositPattern.hasMatch(text) ||
-        (lower.contains('m-shwari') && lower.contains('from m-pesa'))) {
-      return TransactionType.mshwariDeposit;
-    }
-    if (_mshwariWithdrawPattern.hasMatch(text) ||
-        (lower.contains('m-shwari') && lower.contains('to m-pesa'))) {
-      return TransactionType.mshwariWithdraw;
-    }
-    if (_mshwariRepaymentPattern.hasMatch(text) ||
-        (lower.contains('m-shwari') && lower.contains('repay'))) {
-      return TransactionType.mshwariLoanRepayment;
-    }
-    if (_mshwariLoanPattern.hasMatch(text) ||
-        (lower.contains('m-shwari') && lower.contains('loan'))) {
-      return TransactionType.mshwariLoan;
-    }
-
-    // KCB M-Pesa
-    if (_kcbDepositPattern.hasMatch(text)) {
-      return TransactionType.kcbMpesaDeposit;
-    }
-    if (_kcbWithdrawPattern.hasMatch(text)) {
-      return TransactionType.kcbMpesaWithdraw;
-    }
-    if (_kcbLoanPattern.hasMatch(text) ||
-        (lower.contains('kcb') && lower.contains('loan'))) {
-      return TransactionType.kcbMpesaLoan;
-    }
-
-    // Fuliza (check before general send/receive)
-    if (lower.contains('fuliza')) {
-      if (lower.contains('outstanding') &&
-          (lower.contains('repay') || lower.contains('paid'))) {
-        return TransactionType.fulizaManualRepayment;
-      }
-      if (lower.contains('repaid') ||
-          (lower.contains('received') && lower.contains('fuliza'))) {
-        return TransactionType.fulizaRepayment;
-      }
-      if (lower.contains('sent') || lower.contains('paid') || lower.contains('amount')) {
-        return TransactionType.fulizaDraw;
-      }
-    }
-
-    // G.O.A.T
-    if (_goatPattern.hasMatch(text)) {
-      if (lower.contains('from m-pesa') || lower.contains('deposit')) {
-        return TransactionType.goatDeposit;
-      }
-      if (lower.contains('to m-pesa') || lower.contains('withdraw')) {
-        return TransactionType.goatWithdraw;
-      }
-    }
-
-    // ─── Check merchant payments (specific before general) ───
-
-    // Pochi la Biashara
-    if (_pochiPattern.hasMatch(text)) {
-      return TransactionType.pochiLaBiashara;
-    }
-
-    // Lipa na M-Pesa Online
-    if (_onlinePattern.hasMatch(text)) {
-      return TransactionType.lipaNaMpesaOnline;
-    }
-
-    // Buy Goods (Till) - check before general "sent to"
-    if (((lower.contains('paid') && lower.contains(' to ')) ||
-         (lower.contains('sent') && lower.contains(' to '))) &&
-        (lower.contains('till') || _tillNumberPattern.hasMatch(text))) {
-      return TransactionType.buyGoods;
-    }
-
-    // Buy Goods newer format
-    if (lower.contains('buy goods') || lower.contains('buy goods online')) {
-      return TransactionType.buyGoods;
-    }
-
-    // Buy Goods - Ksh amount paid to merchant (without till mention)
-    // Must not have "for account" (that's PayBill)
-    if (RegExp(r'Ksh[\d,]+\.?\d*\s+paid\s+to\s+[A-Z]', caseSensitive: false).hasMatch(text) &&
-        !lower.contains('for account')) {
-      return TransactionType.buyGoods;
-    }
-
-    // Paybill
-    if (lower.contains('for account') ||
-        lower.contains('pay bill') ||
-        lower.contains('paybill')) {
-      return TransactionType.payBill;
-    }
-
-    // ─── Check airtime ───
-    if (_airtimePattern.hasMatch(text)) {
-      return TransactionType.airtimePurchase;
-    }
-
-    // ─── Check ATM withdrawal ───
-    if (_atmPattern.hasMatch(text) ||
-        (lower.contains('withdraw') && lower.contains('atm'))) {
-      return TransactionType.atmWithdrawal;
-    }
-
-    // ─── Check bank transfers ───
-    if (_bankTransferPattern.hasMatch(text)) {
-      if (lower.contains('from') && lower.contains('bank')) {
-        return TransactionType.bankToMpesa;
-      }
-      return TransactionType.bankTransfer;
-    }
-
-    // ─── Check salary ───
-    if (_salaryPattern.hasMatch(text)) {
-      return TransactionType.salary;
-    }
-
-    // ─── Check betting ───
-    if (_bettingPattern.hasMatch(text)) {
-      return TransactionType.betting;
-    }
-
-    // ─── Check international remittance ───
-    if (lower.contains('remittance') ||
-        lower.contains('western union') ||
-        lower.contains('moneygram') ||
-        lower.contains('worldremit') ||
-        lower.contains('sendwave') ||
-        (lower.contains('from abroad') && lower.contains('receive'))) {
-      return TransactionType.internationalRemittance;
-    }
-
-    // ─── Check request money ───
-    if (_requestMoneyPattern.hasMatch(text)) {
-      if (lower.contains('sent') || lower.contains('paid')) {
-        return TransactionType.requestMoneyFulfillment;
-      }
-      return TransactionType.requestMoney;
-    }
-
-    // ─── Core M-Pesa transfers ───
-
-    // Send money
-    if (lower.contains('you have sent') ||
-        lower.contains('sent to') ||
-        (lower.contains('confirmed') && lower.contains('sent') && !lower.contains('received'))) {
-      return TransactionType.sendMoney;
-    }
-
-    // Receive money
-    if (lower.contains('you have received') ||
-        lower.contains('received from') ||
-        (lower.contains('confirmed') && lower.contains('received'))) {
-      return TransactionType.receiveMoney;
-    }
-
-    // Agent withdrawal
-    if (lower.contains('withdrawn from') ||
-        (lower.contains('withdraw') && lower.contains('agent'))) {
-      return TransactionType.agentWithdrawal;
-    }
-
-    // Agent deposit
-    if (lower.contains('you have deposited') ||
-        (lower.contains('deposit') && lower.contains('agent'))) {
-      return TransactionType.agentDeposit;
-    }
-
-    // ─── Fallback ───
-
-    // If message contains M-PESA indicators but we couldn't classify it
-    if (lower.contains('m-pesa') ||
-        lower.contains('mpesa') ||
-        lower.contains('m-pesa') ||
-        lower.contains('safaricom') ||
-        _amountPattern.hasMatch(text)) {
-      return TransactionType.unknown;
-    }
-
-    return null;
-  }
-
-  // ─── Amount Extraction ───
-
-  /// Extract the primary transaction amount.
-  ///
-  /// This is context-aware: for sent/received transactions, it finds the
-  /// amount associated with the action (not the fee or balance).
-  ///
-  /// Uses multiple strategies:
-  /// 1. Look for "sent/received/withdrawn/paid KshXXX" pattern
-  /// 2. Fallback to first Ksh amount that appears before "Transaction cost"
-  /// 3. For reversals, look for "reversal of KshXXX"
-  static double? _extractPrimaryAmount(String text, TransactionType type) {
-    // Strategy 1: Type-specific amount extraction
-    final typeSpecificAmount = _extractTypeSpecificAmount(text, type);
-    if (typeSpecificAmount != null) return typeSpecificAmount;
-
-    // Strategy 2: Find all Ksh amounts and pick the right one
-    final matches = _amountPattern.allMatches(text).toList();
-    if (matches.isEmpty) return null;
-
-    // Find "Transaction cost" position
-    final costMatch = _costPattern.firstMatch(text);
-    final costPosition = costMatch?.start ?? -1;
-
-    // Filter amounts that appear before "Transaction cost"
-    final amountsBeforeCost = matches.where((m) {
-      if (costPosition < 0) return true; // No cost mentioned, all valid
-      return m.start < costPosition;
-    }).toList();
-
-    if (amountsBeforeCost.isEmpty) {
-      // If all amounts are after "Transaction cost", message is likely malformed
-      // But let's try the first match anyway as a fallback
-      final firstStr = matches.first.group(1)?.replaceAll(',', '');
-      return double.tryParse(firstStr ?? '');
-    }
-
-    // Return the first amount before Transaction cost (usually the main amount)
-    final amountStr = amountsBeforeCost.first.group(1)?.replaceAll(',', '');
-    if (amountStr == null || amountStr.isEmpty) return null;
-
-    return double.tryParse(amountStr);
-  }
-
-  /// Extract amount using type-specific patterns for better accuracy
-  static double? _extractTypeSpecificAmount(String text, TransactionType type) {
-    RegExp? pattern;
-
-    switch (type) {
-      case TransactionType.sendMoney:
-      case TransactionType.fulizaDraw:
-        // "sent Ksh1,000.00 to" or "You have sent Ksh1,000.00"
-        pattern = RegExp(
-          r'(?:sent|send)\s+Ksh([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.receiveMoney:
-      case TransactionType.pochiLaBiashara:
-      case TransactionType.salary:
-        // "received Ksh2,500.00 from" or "You have received Ksh2,500.00"
-        pattern = RegExp(
-          r'(?:received|receive[d]?)\s+Ksh([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.agentWithdrawal:
-      case TransactionType.atmWithdrawal:
-        // "withdrawn Ksh5,000.00 from" or "withdraw Ksh2,000.00"
-        pattern = RegExp(
-          r'(?:withdrawn|withdraw)\s+Ksh([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.agentDeposit:
-        // "deposited Ksh3,000.00 at"
-        pattern = RegExp(
-          r'(?:deposited|deposit)\s+Ksh([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.buyGoods:
-      case TransactionType.lipaNaMpesaOnline:
-        // "paid Ksh500.00 to" or "Ksh500.00 paid to" or "sent Ksh500.00 to"
-        pattern = RegExp(
-          r'(?:paid|sent)\s+Ksh([\d,]+\.?\d{0,2})|Ksh([\d,]+\.?\d{0,2})\s+(?:paid|sent)',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.payBill:
-        // "sent Ksh1,000.00 to SAFARICOM" or "Ksh1,000.00 sent to"
-        pattern = RegExp(
-          r'(?:sent|paid)\s+Ksh([\d,]+\.?\d{0,2})|Ksh([\d,]+\.?\d{0,2})\s+(?:sent|paid)',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.airtimePurchase:
-        // "bought Ksh100.00 of airtime" or "Ksh100.00 of airtime"
-        pattern = RegExp(
-          r'(?:bought|purchase[d]?)\s+Ksh([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.reversal:
-        // "reversal of Ksh1,000.00" or "reversed Ksh1,000.00"
-        pattern = RegExp(
-          r'(?:reversal\s+of|reversed)\s+Ksh([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.mshwariDeposit:
-      case TransactionType.kcbMpesaDeposit:
-      case TransactionType.goatDeposit:
-      case TransactionType.mshwariLockDeposit:
-        // "Ksh1,000.00 moved from M-PESA" or "Ksh1,000.00 transferred"
-        pattern = RegExp(
-          r'Ksh([\d,]+\.?\d{0,2})\s+(?:moved|transferred|transferred?|sent)',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.mshwariWithdraw:
-      case TransactionType.kcbMpesaWithdraw:
-      case TransactionType.goatWithdraw:
-      case TransactionType.mshwariLockWithdraw:
-        // "Ksh1,000.00 moved from M-Shwari" or "Ksh1,000.00 transferred"
-        pattern = RegExp(
-          r'Ksh([\d,]+\.?\d{0,2})\s+(?:moved|transferred|transferred?)',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.mshwariLoan:
-        // "M-Shwari loan of Ksh2,000.00" or "Ksh2,000.00 M-Shwari loan"
-        pattern = RegExp(
-          r'(?:loan\s+(?:of\s+)?Ksh|Ksh)([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.kcbMpesaLoan:
-        pattern = RegExp(
-          r'(?:loan\s+(?:of\s+)?Ksh|Ksh)([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.bankTransfer:
-      case TransactionType.bankToMpesa:
-        // "Ksh5,000.00 transferred to KCB"
-        pattern = RegExp(
-          r'Ksh([\d,]+\.?\d{0,2})\s+(?:transferred|transfer)',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.betting:
-        // "Ksh500.00 paid to SPORTPESA" or "sent Ksh500.00 to"
-        pattern = RegExp(
-          r'(?:sent|paid)\s+Ksh([\d,]+\.?\d{0,2})|Ksh([\d,]+\.?\d{0,2})\s+(?:sent|paid)',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.internationalRemittance:
-        pattern = RegExp(
-          r'(?:received|receive[d]?)\s+Ksh([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.requestMoney:
-        // Amount requested
-        pattern = RegExp(
-          r'(?:request(?:ing|ed)?\s+(?:for\s+)?Ksh|Ksh)([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.requestMoneyFulfillment:
-        pattern = RegExp(
-          r'(?:sent|paid)\s+Ksh([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.fulizaRepayment:
-      case TransactionType.fulizaManualRepayment:
-        // "Fuliza M-PESA outstanding balance of Ksh500.00" or repaid amount
-        pattern = RegExp(
-          r'(?:repaid|repayment|paid)\s+Ksh([\d,]+\.?\d{0,2})|Ksh([\d,]+\.?\d{0,2})\s+(?:repaid|paid)',
-          caseSensitive: false,
-        );
-        break;
-
-      case TransactionType.mshwariLoanRepayment:
-      case TransactionType.kcbMpesaLoanRepayment:
-        pattern = RegExp(
-          r'(?:repaid|repayment|paid)\s+Ksh([\d,]+\.?\d{0,2})',
-          caseSensitive: false,
-        );
-        break;
-
-      default:
-        return null;
-    }
-
-
-    final match = pattern.firstMatch(text);
-    if (match == null) return null;
-
-    // Some patterns have two capture groups (alternation), try both
-    final amountStr = (match.group(1) ?? match.group(2))?.replaceAll(',', '');
-    if (amountStr == null || amountStr.isEmpty) return null;
-
-    return double.tryParse(amountStr);
-  }
-
-  // ─── Fee Extraction ───
-
-  /// Extract transaction fee, returning 0.0 if not found (free transactions)
-  static double _extractFee(String text) {
-    // Primary pattern: "Transaction cost, Ksh10.00"
-    var match = _costPattern.firstMatch(text);
-
-    // Fallback: alternative cost patterns
-    if (match == null) {
-      match = _altCostPattern.firstMatch(text);
-    }
-
-    if (match == null) return 0.0;
-
-    final feeStr = match.group(1)?.replaceAll(',', '');
-    if (feeStr == null || feeStr.isEmpty) return 0.0;
-
-    return double.tryParse(feeStr) ?? 0.0;
-  }
-
-  // ─── Balance Extraction ───
-
-  /// Extract M-Pesa balance
-  static double? _extractBalance(String text) {
-    final match = _newBalancePattern.firstMatch(text);
-    if (match == null) return null;
-
-    final balanceStr = match.group(1)?.replaceAll(',', '');
-    if (balanceStr == null || balanceStr.isEmpty) return null;
-
-    return double.tryParse(balanceStr);
-  }
-
-  /// Extract M-Shwari balance
-  static double? _extractMshwariBalance(String text) {
-    final match = _mshwariBalancePattern.firstMatch(text);
-    if (match == null) return null;
-
-    final balanceStr = match.group(1)?.replaceAll(',', '');
-    if (balanceStr == null || balanceStr.isEmpty) return null;
-
-    return double.tryParse(balanceStr);
-  }
-
-  /// Extract KCB M-Pesa balance
-  static double? _extractKcbMpesaBalance(String text) {
-    final match = _kcbBalancePattern.firstMatch(text);
-    if (match == null) return null;
-
-    final balanceStr = match.group(1)?.replaceAll(',', '');
-    if (balanceStr == null || balanceStr.isEmpty) return null;
-
-    return double.tryParse(balanceStr);
-  }
-
-  // ─── Counterparty Extraction ───
-
-  /// Extract the counterparty based on transaction type
-  static String? _extractCounterparty(String text, TransactionType type) {
-    switch (type) {
-      case TransactionType.sendMoney:
-      case TransactionType.fulizaDraw:
-      case TransactionType.requestMoneyFulfillment:
-        final match = _sendToPattern.firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.receiveMoney:
-      case TransactionType.internationalRemittance:
-      case TransactionType.salary:
-        final match = _receiveFromPattern.firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.buyGoods:
-      case TransactionType.lipaNaMpesaOnline:
-        // Try "paid to X" or "sent to X" pattern
-        var match = _buyGoodsPattern.firstMatch(text);
-        if (match == null) {
-          // Try alternative: "KshXXX paid to MERCHANT NAME"
-          match = RegExp(
-            r"Ksh[\d,]+\.?\d*\s+paid\s+to\s+([A-Za-z0-9\s\-'&.,()]+?)(?:\s+on\s+\d{1,2}/|\s+\d{1,2}:\d{2}|\.\s*New|\s*$)",
-            caseSensitive: false,
-          ).firstMatch(text);
-        }
-        return match?.group(1)?.trim();
-
-      case TransactionType.payBill:
-        final match = _payBillPattern.firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.agentWithdrawal:
-        final match = _withdrawFromPattern.firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.agentDeposit:
-        final match = _depositAtPattern.firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.atmWithdrawal:
-        final match = _atmWithdrawPattern.firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.airtimePurchase:
-        final match = _airtimeForPattern.firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.bankTransfer:
-      case TransactionType.bankToMpesa:
-        final match = _bankNamePattern.firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.reversal:
-        // Try to extract original transaction reference
-        final refMatch = RegExp(
-          r'(?:reversal\s+of|transaction)\s+([A-Z0-9]{7,12})',
-          caseSensitive: false,
-        ).firstMatch(text);
-        return refMatch?.group(1)?.trim();
-
-      case TransactionType.pochiLaBiashara:
-        final match = _receiveFromPattern.firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.betting:
-        final match = RegExp(
-          r'(?:to|for)\s+([A-Za-z]+(?:\s*[A-Za-z]+)*)',
-          caseSensitive: false,
-        ).firstMatch(text);
-        return match?.group(1)?.trim();
-
-      case TransactionType.mshwariDeposit:
-        return 'M-Shwari Account';
-
-      case TransactionType.mshwariWithdraw:
-        return 'M-Shwari Account';
-
-      case TransactionType.mshwariLoan:
-        return 'M-Shwari Loan';
-
-      case TransactionType.mshwariLoanRepayment:
-        return 'M-Shwari Loan';
-
-      case TransactionType.mshwariLockDeposit:
-      case TransactionType.mshwariLockWithdraw:
-        return 'M-Shwari Lock Savings';
-
-      case TransactionType.kcbMpesaDeposit:
-        return 'KCB M-Pesa Account';
-
-      case TransactionType.kcbMpesaWithdraw:
-        return 'KCB M-Pesa Account';
-
-      case TransactionType.kcbMpesaLoan:
-        return 'KCB M-Pesa Loan';
-
-      case TransactionType.kcbMpesaLoanRepayment:
-        return 'KCB M-Pesa Loan';
-
-      case TransactionType.fulizaRepayment:
-      case TransactionType.fulizaManualRepayment:
-        return 'Fuliza M-Pesa';
-
-      case TransactionType.goatDeposit:
-      case TransactionType.goatWithdraw:
-        return 'M-Pesa G.O.A.T';
-
-      case TransactionType.requestMoney:
-        final match = RegExp(
-          r"from\s+([A-Za-z0-9\s\-'&.]+?)(?:\s+(?:\d{10}|\+254|on\s+\d{1,2}/|$))",
-          caseSensitive: false,
-        ).firstMatch(text);
-        return match?.group(1)?.trim();
-
-      default:
-        return null;
-    }
-  }
-
-  /// Clean up extracted counterparty name
-  static String? _cleanCounterparty(String? name) {
-    if (name == null) return null;
-
-    return name
-        .trim()
-        // Remove "via Service" suffixes
-        .replaceAll(RegExp(r'\s+via\s+.*$', caseSensitive: false), '')
-        // Remove trailing " -" or " -" before other text got removed
-        .replaceAll(RegExp(r'\s*-\s*$'), '')
-        // Remove trailing punctuation
-        .replaceAll(RegExp(r'[.,;:()]+$'), '')
-        .trim()
-        // Normalize multiple spaces
-        .replaceAll(RegExp(r'\s+'), ' ');
-  }
-
-  // ─── Phone Number Extraction ───
-
-  /// Extract Kenyan phone number from message
-  static String? _extractPhoneNumber(String text) {
-    final match = _phonePattern.firstMatch(text);
-    if (match == null) return null;
-
-    // Return in standard format
-    final digits = match.group(1);
-    if (digits == null) return null;
-
-    return '0$digits';
-  }
-
-  // ─── Confirmation Code Extraction ───
-
-  /// Extract M-Pesa confirmation code
-  /// Usually appears at the start of the message, e.g. "S12345ABCD Confirmed."
-  static String? _extractConfirmationCode(String text) {
-    // First word before "Confirmed" or "confirmed"
-    final confirmedMatch = RegExp(
-      r'^\s*([A-Z0-9]{7,12})\s+(?:Confirmed|confirmed)',
-    ).firstMatch(text);
-
-    if (confirmedMatch != null) {
-      return confirmedMatch.group(1);
-    }
-
-    // Fallback to general pattern
-    final match = _confirmationCodePattern.firstMatch(text);
-    return match?.group(1);
-  }
-
-  // ─── Till Number Extraction ───
-
-  /// Extract till number for Buy Goods transactions
-  static String? _extractTillNumber(String text) {
-    final match = _tillNumberPattern.firstMatch(text);
-    return match?.group(1);
-  }
-
-  // ─── Account Number Extraction ───
-
-  /// Extract paybill account number
-  static String? _extractAccountNumber(String text) {
-    final match = _accountNumberPattern.firstMatch(text);
-    return match?.group(1)?.trim();
-  }
-
-  // ─── Fuliza Extraction ───
-
-  /// Extract Fuliza amount used
-  static double? _extractFulizaAmount(String text) {
-    final match = _fulizaAmountPattern.firstMatch(text);
-    if (match == null) return null;
-
-    final amountStr = match.group(1)?.replaceAll(',', '');
-    if (amountStr == null || amountStr.isEmpty) return null;
-
-    return double.tryParse(amountStr);
-  }
-
-  /// Extract outstanding Fuliza balance
-  static double? _extractFulizaOutstanding(String text) {
-    final match = _fulizaOutstandingPattern.firstMatch(text);
-    if (match == null) return null;
-
-    final amountStr = match.group(1)?.replaceAll(',', '');
-    if (amountStr == null || amountStr.isEmpty) return null;
-
-    return double.tryParse(amountStr);
-  }
-
-  // ─── Daily Limit Extraction ───
-
-  /// Extract remaining daily transaction limit
-  static double? _extractDailyLimit(String text) {
-    final match = _dailyLimitPattern.firstMatch(text);
-    if (match == null) return null;
-
-    final limitStr = match.group(1)?.replaceAll(',', '');
-    if (limitStr == null || limitStr.isEmpty) return null;
-
-    return double.tryParse(limitStr);
-  }
-
-  // ─── Timestamp Extraction ───
-
-  /// Extract timestamp from message.
-  ///
-  /// M-Pesa messages use DD/MM/YY format (Kenyan format).
-  /// Falls back to current time if no timestamp found.
-  static DateTime _extractTimestamp(String text) {
-    final match = _timestampPattern.firstMatch(text);
-    if (match == null) {
-      return DateTime.now();
-    }
-
-    try {
-      final day = int.parse(match.group(1)!);
-      final month = int.parse(match.group(2)!);
-      final yearStr = match.group(3)!;
-      var hour = int.parse(match.group(4)!);
-      final minute = int.parse(match.group(5)!);
-      final period = match.group(6)!.toUpperCase();
-
-      // Handle 2-digit vs 4-digit year
-      final year = yearStr.length == 2 ? 2000 + int.parse(yearStr) : int.parse(yearStr);
-
-      // Convert 12-hour to 24-hour format
-      if (period == 'PM' && hour != 12) {
-        hour += 12;
-      } else if (period == 'AM' && hour == 12) {
-        hour = 0;
-      }
-
-      // Validate ranges
-      if (day < 1 || day > 31 || month < 1 || month > 12 || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-        return DateTime.now();
-      }
-
-      return DateTime(year, month, day, hour, minute);
-    } catch (e) {
-      return DateTime.now();
-    }
-  }
-
-  // ─── Notes Extraction ───
-
-  /// Extract additional notes from message
-  static String? _extractNotes(String text, TransactionType type) {
-    final notes = <String>[];
-
-    // Check for Fuliza usage
-    if (type == TransactionType.fulizaDraw) {
-      final outstanding = _extractFulizaOutstanding(text);
-      if (outstanding != null && outstanding > 0) {
-        notes.add('Outstanding Fuliza balance: Ksh${outstanding.toStringAsFixed(2)}');
-      }
-    }
-
-    // Check for daily limit info
-    final limit = _extractDailyLimit(text);
-    if (limit != null) {
-      notes.add('Daily limit remaining: Ksh${limit.toStringAsFixed(2)}');
-    }
-
-    // Check for promotional messages
-    if (text.toLowerCase().contains('dial *334#') ||
-        text.toLowerCase().contains('to move money')) {
-      notes.add('Promotional: *334# service mentioned');
-    }
-
-    if (text.toLowerCase().contains('pochi la biashara')) {
-      notes.add('Pochi la Biashara transaction');
-    }
-
-    return notes.isEmpty ? null : notes.join('. ');
-  }
-
-  // ─── Balance Enquiry Parser ───
-
-  /// Special parser for balance enquiry messages
-  static ParseResult _parseBalanceEnquiry(String text) {
-    final balance = _extractBalance(text);
-    final confirmationCode = _extractConfirmationCode(text);
-    final timestamp = _extractTimestamp(text);
-
-    return ParseResult.success(
-      ParsedTransaction(
-        type: TransactionType.balanceEnquiry,
-        amount: 0.0,
-        fee: 0.0,
-        balance: balance,
-        confirmationCode: confirmationCode,
-        timestamp: timestamp,
+      return ParseResult.success(ParsedTransaction(
+        type: type,
+        amount: amount,
+        fee: _extractFee(text, lower),
+        balance: _extractDouble(text, _balanceRe),
+        counterparty: _extractCounterparty(text, lower, type),
+        phoneNumber: _extractPhone(text),
+        confirmationCode: _extractRef(text),
+        timestamp: _extractTimestamp(text),
+        accountNumber: _extractString(text, _accountRe),
+        tillNumber: _extractString(text, _tillRe),
+        fulizaAmount: _extractDouble(text, _fulizaAmountRe),
+        fulizaOutstanding: _extractFulizaOutstanding(text, lower),
+        dailyLimitRemaining: _extractDouble(text, _dailyLimitRe),
+        mshwariBalance: null,
+        kcbMpesaBalance: null,
         rawMessage: text,
-        counterparty: 'Safaricom',
-      ),
-    );
+        notes: _buildNotes(text, lower, type),
+      ));
+    } catch (e) {
+      return ParseResult.failure('Parse error: $e');
+    }
   }
 
-  // ─── Utility Methods ───
-
-  /// Check if a message appears to be an M-Pesa message
+  /// Check if a message appears to be from M-Pesa.
   static bool isMpesaMessage(String text) {
-    if (text.trim().isEmpty) return false;
-
     final lower = text.toLowerCase();
     return lower.contains('m-pesa') ||
         lower.contains('mpesa') ||
@@ -1234,44 +184,513 @@ class MPesaParser {
         lower.contains('m-shwari') ||
         lower.contains('fuliza') ||
         lower.contains('confirmed') ||
-        _amountPattern.hasMatch(text);
+        lower.contains('ksh');
   }
 
-  /// Batch parse multiple messages
+  /// Batch parse multiple messages.
   static List<ParseResult> parseMultiple(List<String> messages) {
-    return messages.map((msg) => parse(msg)).toList();
+    return messages.map(parse).toList();
   }
 
-  /// Get statistics about a batch of parse results
-  static Map<String, dynamic> getStatistics(List<ParseResult> results) {
-    final successful = results.where((r) => r.success).toList();
-    final failed = results.where((r) => !r.success).toList();
+  // ── Type Detection ───────────────────────────────────────────
 
-    final typeCounts = <String, int>{};
-    for (final result in successful) {
-      final typeName = result.transaction!.type.label;
-      typeCounts[typeName] = (typeCounts[typeName] ?? 0) + 1;
+  /// Detect the transaction type using keyword priority.
+  /// More specific patterns are checked before general ones.
+  static TransactionType? _detectType(String text, String lower) {
+    // ── Non-transaction ──
+    if (_hasAny(lower, ['balance enquiry', 'your m-pesa balance is', 'your m-pesa balance'])) {
+      return TransactionType.balanceEnquiry;
     }
 
-    final totalAmount = successful.fold<double>(
-      0,
-      (sum, r) => sum + r.transaction!.amount,
+    // ── Reversal ──
+    if (_hasAny(lower, ['reversal', 'reversed', 'transaction reversal'])) {
+      return TransactionType.reversal;
+    }
+
+    // ── Fuliza (check before send/receive) ──
+    if (lower.contains('fuliza')) {
+      if (_hasAny(lower, ['outstanding']) && _hasAny(lower, ['repay', 'paid'])) {
+        return TransactionType.fulizaManualRepayment;
+      }
+      if (_hasAny(lower, ['repaid']) || (lower.contains('received') && lower.contains('fuliza'))) {
+        return TransactionType.fulizaRepayment;
+      }
+      if (_hasAny(lower, ['sent', 'paid', 'amount is', 'amount sent'])) {
+        return TransactionType.fulizaDraw;
+      }
+    }
+
+    // ── M-Shwari ──
+    if (lower.contains('m-shwari') || lower.contains('mshwari')) {
+      if (_hasAny(lower, ['lock savings', 'm-shwari lock'])) {
+        return lower.contains('from m-pesa') || lower.contains('to lock')
+            ? TransactionType.mshwariLockDeposit
+            : TransactionType.mshwariLockWithdraw;
+      }
+      if (_hasAny(lower, ['repay', 'repayment'])) return TransactionType.mshwariLoanRepayment;
+      if (lower.contains('loan')) return TransactionType.mshwariLoan;
+      if (_hasAny(lower, ['from m-shwari', 'from mshwari'])) return TransactionType.mshwariWithdraw;
+      return TransactionType.mshwariDeposit;
+    }
+
+    // ── KCB M-Pesa ──
+    if (_hasAny(lower, ['kcb m-pesa', 'kcb mpesa'])) {
+      if (_hasAny(lower, ['repay', 'repayment'])) return TransactionType.kcbMpesaLoanRepayment;
+      if (lower.contains('loan')) return TransactionType.kcbMpesaLoan;
+      if (_hasAny(lower, ['from kcb'])) return TransactionType.kcbMpesaWithdraw;
+      return TransactionType.kcbMpesaDeposit;
+    }
+
+    // ── G.O.A.T ──
+    if (RegExp(r'g\.?o\.?a\.?t|m-pesa\s+goal', caseSensitive: false).hasMatch(text)) {
+      return lower.contains('from m-pesa') || lower.contains('deposit')
+          ? TransactionType.goatDeposit
+          : TransactionType.goatWithdraw;
+    }
+
+    // ── Merchant payments ──
+    if (_hasAny(lower, ['pochi la biashara'])) return TransactionType.pochiLaBiashara;
+    if (_hasAny(lower, ['lipa na m-pesa online', 'm-pesa checkout', 'online payment'])) {
+      return TransactionType.lipaNaMpesaOnline;
+    }
+
+    // Buy Goods / Till
+    if (_hasAny(lower, ['buy goods', 'till number', 'till ']) &&
+        _hasAny(lower, ['paid', 'sent'])) {
+      return TransactionType.buyGoods;
+    }
+    // "KshXXX paid to NAME" without "for account" = Buy Goods
+    if (RegExp(r'Ksh[\d,.]+\s+paid\s+to\s+', caseSensitive: false).hasMatch(text) &&
+        !lower.contains('for account')) {
+      return TransactionType.buyGoods;
+    }
+
+    // Paybill
+    if (_hasAny(lower, ['for account', 'pay bill', 'paybill'])) {
+      return TransactionType.payBill;
+    }
+
+    // ── Airtime ──
+    if (_hasAny(lower, ['airtime', 'bought.*airtime', 'airtime purchase'])) {
+      return TransactionType.airtimePurchase;
+    }
+
+    // ── ATM ──
+    if (lower.contains('atm') && _hasAny(lower, ['withdraw', 'withdrawal'])) {
+      return TransactionType.atmWithdrawal;
+    }
+
+    // ── Bank transfer ──
+    if (RegExp(r'transfer(?:red)?\s+(?:to|from)\s+(?:kcb|equity|co-?op|absa|standard\s+chartered|dtb|i&m|ncba|stanbic|barclays|family\s+bank)', caseSensitive: false).hasMatch(text)) {
+      return lower.contains('from') && lower.contains('bank')
+          ? TransactionType.bankToMpesa
+          : TransactionType.bankTransfer;
+    }
+
+    // ── Salary ──
+    if (_hasAny(lower, ['salary', 'wage', 'mshahara', 'payment from employer'])) {
+      return TransactionType.salary;
+    }
+
+    // ── Betting ──
+    if (_hasAny(lower, ['sportpesa', 'betika', 'odibets', 'mozzart', '1xbet', 'betway', 'shabiki', 'mcheza'])) {
+      return TransactionType.betting;
+    }
+
+    // ── International remittance ──
+    if (_hasAny(lower, ['remittance', 'western union', 'moneygram', 'worldremit', 'sendwave', 'from abroad'])) {
+      return TransactionType.internationalRemittance;
+    }
+
+    // ── Request money ──
+    if (_hasAny(lower, ['request for money', 'money request'])) {
+      return _hasAny(lower, ['sent', 'paid'])
+          ? TransactionType.requestMoneyFulfillment
+          : TransactionType.requestMoney;
+    }
+
+    // ── Core transfers ──
+    if (_hasAny(lower, ['you have sent', 'sent to', 'confirmed.*sent'])) {
+      if (!lower.contains('received')) return TransactionType.sendMoney;
+    }
+    if (_hasAny(lower, ['you have received', 'received from', 'confirmed.*received'])) {
+      return TransactionType.receiveMoney;
+    }
+
+    // ── Agent transactions ──
+    if (_hasAny(lower, ['withdrawn from', 'withdraw.*agent'])) return TransactionType.agentWithdrawal;
+    if (_hasAny(lower, ['you have deposited', 'deposit.*agent', 'give.*cash to'])) return TransactionType.agentDeposit;
+
+    // ── Fallback ──
+    if (isMpesaMessage(text)) return TransactionType.unknown;
+    return null;
+  }
+
+  // ── Amount Extraction ────────────────────────────────────────
+
+  /// Extract the primary transaction amount.
+  static double? _extractAmount(String text, String lower, TransactionType type) {
+    // Fuliza: "Fuliza M-PESA amount is Ksh 50.00"
+    if (type == TransactionType.fulizaDraw ||
+        type == TransactionType.fulizaRepayment ||
+        type == TransactionType.fulizaManualRepayment) {
+      final fulizaAmount = _extractDouble(text, _fulizaAmountRe);
+      if (fulizaAmount != null) return fulizaAmount;
+    }
+
+    // Reversal: "reversal of Ksh1,000.00"
+    if (type == TransactionType.reversal) {
+      final match = RegExp(
+        r'(?:reversal\s+of|reversed)\s+Ksh\s*\.?\s*([\d,]+\.?\d{0,2})',
+        caseSensitive: false,
+      ).firstMatch(text);
+      if (match != null) return _parseAmountStr(match.group(1));
+    }
+
+    // Type-specific: look for amount near the action verb
+    final actionAmount = _extractActionAmount(text, lower, type);
+    if (actionAmount != null) return actionAmount;
+
+    // Fallback: first Ksh amount before "Transaction cost" / "Access Fee"
+    final matches = _amountRe.allMatches(text).toList();
+    if (matches.isEmpty) return null;
+
+    final costPos = _feeRe.firstMatch(text)?.start ??
+        _accessFeeRe.firstMatch(text)?.start ??
+        -1;
+
+    final beforeCost = matches.where((m) => costPos < 0 || m.start < costPos).toList();
+    final target = beforeCost.isNotEmpty ? beforeCost.first : matches.first;
+    return _parseAmountStr(target.group(1));
+  }
+
+  /// Extract amount near the action verb for the given type.
+  static double? _extractActionAmount(String text, String lower, TransactionType type) {
+    // Build the verb pattern based on type
+    String verb;
+    switch (type) {
+      case TransactionType.sendMoney:
+      case TransactionType.fulizaDraw:
+      case TransactionType.requestMoneyFulfillment:
+      case TransactionType.payBill:
+      case TransactionType.betting:
+        verb = r'(?:sent|send|paid)';
+        break;
+      case TransactionType.receiveMoney:
+      case TransactionType.salary:
+      case TransactionType.internationalRemittance:
+      case TransactionType.pochiLaBiashara:
+        verb = r'(?:received|receive[d]?)';
+        break;
+      case TransactionType.agentWithdrawal:
+      case TransactionType.atmWithdrawal:
+        verb = r'(?:withdrawn|withdraw)';
+        break;
+      case TransactionType.agentDeposit:
+        verb = r'(?:deposited|deposit|give)';
+        break;
+      case TransactionType.buyGoods:
+      case TransactionType.lipaNaMpesaOnline:
+        verb = r'(?:paid|sent)';
+        break;
+      case TransactionType.airtimePurchase:
+        verb = r'(?:bought|purchase[d]?)';
+        break;
+      case TransactionType.mshwariLoanRepayment:
+      case TransactionType.kcbMpesaLoanRepayment:
+        verb = r'(?:repaid|repayment|paid)';
+        break;
+      case TransactionType.bankTransfer:
+      case TransactionType.bankToMpesa:
+        verb = r'(?:transferred|transfer)';
+        break;
+      default:
+        return null;
+    }
+
+    // "verb KshXXX" or "KshXXX verb"
+    final pattern = RegExp(
+      verb + r'\s+Ksh\s*\.?\s*([\d,]+\.?\d{0,2})|Ksh\s*\.?\s*([\d,]+\.?\d{0,2})\s+' + verb,
+      caseSensitive: false,
     );
 
-    final totalFees = successful.fold<double>(
-      0,
-      (sum, r) => sum + r.transaction!.fee,
-    );
+    final match = pattern.firstMatch(text);
+    if (match == null) return null;
+    return _parseAmountStr(match.group(1) ?? match.group(2));
+  }
 
-    return {
-      'totalMessages': results.length,
-      'successful': successful.length,
-      'failed': failed.length,
-      'successRate': results.isEmpty ? 0 : successful.length / results.length,
-      'totalAmount': totalAmount,
-      'totalFees': totalFees,
-      'typeDistribution': typeCounts,
-      'errors': failed.map((r) => r.errorMessage).toList(),
-    };
+  // ── Fee Extraction ───────────────────────────────────────────
+
+  /// Extract transaction fee. Checks "Transaction cost" first,
+  /// then "Access Fee" (Fuliza format).
+  static double _extractFee(String text, String lower) {
+    return _extractDouble(text, _feeRe) ??
+        _extractDouble(text, _accessFeeRe) ??
+        0.0;
+  }
+
+  // ── Counterparty Extraction ──────────────────────────────────
+
+  static String? _extractCounterparty(String text, String lower, TransactionType type) {
+    switch (type) {
+      case TransactionType.sendMoney:
+      case TransactionType.fulizaDraw:
+      case TransactionType.requestMoneyFulfillment:
+        return _extractNameAfter(text, r'(?:sent|send)\s+Ksh\s*\.?\s*[\d,.]+\s+to\s+');
+
+      case TransactionType.receiveMoney:
+      case TransactionType.internationalRemittance:
+      case TransactionType.salary:
+      case TransactionType.pochiLaBiashara:
+        return _extractNameAfter(text, r'(?:received|receive[d]?)\s+Ksh\s*\.?\s*[\d,.]+\s+from\s+');
+
+      case TransactionType.buyGoods:
+      case TransactionType.lipaNaMpesaOnline:
+        return _extractNameAfter(text, r'(?:paid|sent)\s+Ksh\s*\.?\s*[\d,.]+\s+(?:to|for)\s+') ??
+            _extractNameAfter(text, r'Ksh\s*\.?\s*[\d,.]+\s+paid\s+to\s+');
+
+      case TransactionType.payBill:
+        return _extractNameAfter(text, r'(?:sent|paid)\s+Ksh\s*\.?\s*[\d,.]+\s+to\s+');
+
+      case TransactionType.agentWithdrawal:
+        return _extractNameAfter(text, r'(?:withdrawn|withdraw)\s+Ksh\s*\.?\s*[\d,.]+\s+from\s+(?:agent\s+)?');
+
+      case TransactionType.agentDeposit:
+        return _extractNameAfter(text, r'(?:deposited|deposit|give)\s+Ksh\s*\.?\s*[\d,.]+\s+(?:at|to|cash\s+to)\s+(?:agent\s+)?');
+
+      case TransactionType.atmWithdrawal:
+        return _extractNameAfter(text, r'(?:withdrawn|withdraw)\s+Ksh\s*\.?\s*[\d,.]+\s+from\s+');
+
+      case TransactionType.betting:
+        return _extractNameAfter(text, r'(?:to|for)\s+');
+
+      case TransactionType.bankTransfer:
+      case TransactionType.bankToMpesa:
+        return _extractNameAfter(text, r'(?:to|from)\s+');
+
+      case TransactionType.reversal:
+        final refMatch = RegExp(r'(?:reversal\s+of|transaction)\s+([A-Z0-9]{7,12})', caseSensitive: false).firstMatch(text);
+        return refMatch?.group(1)?.trim();
+
+      // Financial products have fixed counterparties
+      case TransactionType.mshwariDeposit:
+      case TransactionType.mshwariWithdraw:
+        return 'M-Shwari Account';
+      case TransactionType.mshwariLoan:
+      case TransactionType.mshwariLoanRepayment:
+        return 'M-Shwari Loan';
+      case TransactionType.mshwariLockDeposit:
+      case TransactionType.mshwariLockWithdraw:
+        return 'M-Shwari Lock Savings';
+      case TransactionType.kcbMpesaDeposit:
+      case TransactionType.kcbMpesaWithdraw:
+        return 'KCB M-Pesa Account';
+      case TransactionType.kcbMpesaLoan:
+      case TransactionType.kcbMpesaLoanRepayment:
+        return 'KCB M-Pesa Loan';
+      case TransactionType.fulizaRepayment:
+      case TransactionType.fulizaManualRepayment:
+        return 'Fuliza M-Pesa';
+      case TransactionType.goatDeposit:
+      case TransactionType.goatWithdraw:
+        return 'M-Pesa G.O.A.T';
+
+      default:
+        return null;
+    }
+  }
+
+  /// Extract a name/counterparty after a regex pattern.
+  /// Stops at known delimiters: phone number, date, "on", "via", end of line.
+  static String? _extractNameAfter(String text, String patternStr) {
+    final pattern = RegExp(patternStr, caseSensitive: false);
+    final match = pattern.firstMatch(text);
+    if (match == null) return null;
+
+    final rest = text.substring(match.end);
+
+    // Take everything up to the first delimiter
+    final nameMatch = RegExp(
+      r"^([A-Za-z0-9][A-Za-z0-9\s\-'&.,()]*?)(?:\s+(?:\d{3}[\d*]{3}[\d*]{3,4}|\d{10}|\+254|on\s+\d|via\s|for\s+account|\.\s*New|\.\s*Transaction|\.\s*$|\(|$))",
+    ).firstMatch(rest);
+
+    if (nameMatch == null) {
+      // Fallback: take everything up to end or period
+      final fallback = rest.split(RegExp(r'\.\s|on\s+\d|via\s')).first.trim();
+      return _cleanName(fallback);
+    }
+
+    return _cleanName(nameMatch.group(1));
+  }
+
+  /// Clean up a counterparty name.
+  static String? _cleanName(String? name) {
+    if (name == null) return null;
+    final cleaned = name
+        .trim()
+        .replaceAll(RegExp(r'\s+via\s+.*$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s*-\s*$'), '')
+        .replaceAll(RegExp(r'[.,;:()]+$'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return cleaned.isEmpty ? null : cleaned;
+  }
+
+  // ── Timestamp Extraction ─────────────────────────────────────
+
+  /// Extract timestamp. Handles both DD/M/YY and DDth Mon YYYY formats.
+  static DateTime _extractTimestamp(String text) {
+    // Try short format: "on 9/7/26 at 2:33 PM"
+    final short = _dateShortRe.firstMatch(text);
+    if (short != null) {
+      return _buildDateTime(
+        day: int.parse(short.group(1)!),
+        month: int.parse(short.group(2)!),
+        yearStr: short.group(3)!,
+        hour: int.parse(short.group(4)!),
+        minute: int.parse(short.group(5)!),
+        period: short.group(6)!.toUpperCase(),
+      );
+    }
+
+    // Try long format: "on 9th Jul 2026 at 2:33 pm"
+    final long = _dateLongRe.firstMatch(text);
+    if (long != null) {
+      final monthNum = _months[long.group(2)!.toLowerCase()];
+      if (monthNum != null) {
+        return _buildDateTime(
+          day: int.parse(long.group(1)!),
+          month: monthNum,
+          yearStr: long.group(3)!,
+          hour: int.parse(long.group(4)!),
+          minute: int.parse(long.group(5)!),
+          period: long.group(6)!.toUpperCase(),
+        );
+      }
+    }
+
+    return DateTime.now();
+  }
+
+  static DateTime _buildDateTime({
+    required int day,
+    required int month,
+    required String yearStr,
+    required int hour,
+    required int minute,
+    required String period,
+  }) {
+    final year = yearStr.length == 2 ? 2000 + int.parse(yearStr) : int.parse(yearStr);
+
+    if (period == 'PM' && hour != 12) hour += 12;
+    if (period == 'AM' && hour == 12) hour = 0;
+
+    if (day < 1 || day > 31 || month < 1 || month > 12 || hour > 23 || minute > 59) {
+      return DateTime.now();
+    }
+
+    return DateTime(year, month, day, hour, minute);
+  }
+
+  // ── Fuliza Outstanding ───────────────────────────────────────
+
+  /// Extract outstanding Fuliza, skipping the "amount is" match
+  /// which is the transaction amount, not the outstanding balance.
+  static double? _extractFulizaOutstanding(String text, String lower) {
+    // Look for "outstanding amount is KshXXX" or "outstanding ... KshXXX"
+    final match = RegExp(
+      r'outstanding\s+(?:amount\s+is\s+)?Ksh\s*\.?\s*([\d,]+\.?\d{0,2})',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (match != null) return _parseAmountStr(match.group(1));
+    return null;
+  }
+
+  // ── Notes ────────────────────────────────────────────────────
+
+  static String? _buildNotes(String text, String lower, TransactionType type) {
+    final notes = <String>[];
+
+    // Source app
+    if (lower.contains('my oneapp') || lower.contains('via my oneapp')) {
+      notes.add('Via My OneApp');
+    }
+
+    // Fuliza usage
+    if (type == TransactionType.fulizaDraw) {
+      final outstanding = _extractFulizaOutstanding(text, lower);
+      if (outstanding != null && outstanding > 0) {
+        notes.add('Outstanding Fuliza: Ksh${outstanding.toStringAsFixed(2)}');
+      }
+    }
+
+    // Daily limit
+    final limit = _extractDouble(text, _dailyLimitRe);
+    if (limit != null) {
+      notes.add('Daily limit remaining: Ksh${limit.toStringAsFixed(2)}');
+    }
+
+    return notes.isEmpty ? null : notes.join('. ');
+  }
+
+  // ── Balance Enquiry ──────────────────────────────────────────
+
+  static ParseResult _parseBalanceEnquiry(String text) {
+    return ParseResult.success(ParsedTransaction(
+      type: TransactionType.balanceEnquiry,
+      amount: 0.0,
+      fee: 0.0,
+      balance: _extractDouble(text, _balanceRe),
+      confirmationCode: _extractRef(text),
+      timestamp: _extractTimestamp(text),
+      rawMessage: text,
+      counterparty: 'Safaricom',
+    ));
+  }
+
+  // ── Helpers ──────────────────────────────────────────────────
+
+  /// Extract the confirmation/reference code (first word, 8-12 alphanumeric).
+  static String? _extractRef(String text) {
+    return _refRe.firstMatch(text)?.group(1);
+  }
+
+  /// Extract phone number, handling masked format (0758***343).
+  static String? _extractPhone(String text) {
+    final match = _phoneRe.firstMatch(text);
+    if (match == null) return null;
+    final digits = match.group(1);
+    if (digits == null) return null;
+    return '0$digits';
+  }
+
+  /// Extract a double from the first capture group of a regex.
+  static double? _extractDouble(String text, RegExp pattern) {
+    final match = pattern.firstMatch(text);
+    if (match == null) return null;
+    return _parseAmountStr(match.group(1));
+  }
+
+  /// Extract a string from the first capture group of a regex.
+  static String? _extractString(String text, RegExp pattern) {
+    return pattern.firstMatch(text)?.group(1)?.trim();
+  }
+
+  /// Parse an amount string like "1,234.56" into a double.
+  static double? _parseAmountStr(String? str) {
+    if (str == null || str.isEmpty) return null;
+    return double.tryParse(str.replaceAll(',', ''));
+  }
+
+  /// Check if [text] contains any of the [keywords].
+  static bool _hasAny(String text, List<String> keywords) {
+    for (final kw in keywords) {
+      if (kw.contains('.*')) {
+        if (RegExp(kw, caseSensitive: false).hasMatch(text)) return true;
+      } else {
+        if (text.contains(kw)) return true;
+      }
+    }
+    return false;
   }
 }

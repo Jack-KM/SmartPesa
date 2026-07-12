@@ -21,7 +21,7 @@ class NotificationService {
     const initSettings = InitializationSettings(android: androidSettings);
 
     await _notifications.initialize(
-      initSettings,
+      settings: initSettings,
       onDidReceiveNotificationResponse: _onNotificationTap,
     );
 
@@ -88,10 +88,10 @@ class NotificationService {
 
     // Show notification
     await _notifications.show(
-      DateTime.now().millisecondsSinceEpoch % 100000, // Unique ID
-      title,
-      body,
-      const NotificationDetails(
+      id: DateTime.now().millisecondsSinceEpoch % 100000, // Unique ID
+      title: title,
+      body: body,
+      notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(
           'transaction_saves',
           'Transaction Notifications',

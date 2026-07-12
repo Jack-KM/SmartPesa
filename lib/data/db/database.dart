@@ -13,7 +13,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   // Test constructor for in-memory database
-  AppDatabase.forTestingInternal(QueryExecutor e) : super(e);
+  AppDatabase.forTestingInternal(super.e);
 
   @override
   int get schemaVersion => 3;

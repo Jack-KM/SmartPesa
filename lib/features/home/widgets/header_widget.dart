@@ -46,7 +46,7 @@ class _HeaderWidgetState extends ConsumerState<HeaderWidget>
   late Animation<double> _emojiDriftY;
 
   // Track route state for re-entry animation
-  bool _wasActive = true;
+  final bool _wasActive = true;
   Route<dynamic>? _currentRoute;
 
   @override
@@ -449,9 +449,9 @@ class _HeaderWidgetState extends ConsumerState<HeaderWidget>
         borderRadius: BorderRadius.circular(16),
         color: isDark
             ? const Color(0xFF111111) // Slightly elevated above AMOLED black
-            : theme.colorScheme.surface.withOpacity(0.7),
+            : theme.colorScheme.surface.withValues(alpha: 0.7),
         border: Border.all(
-          color: theme.colorScheme.outline.withOpacity(isDark ? 0.3 : 0.15),
+          color: theme.colorScheme.outline.withValues(alpha: isDark ? 0.3 : 0.15),
           width: 1,
         ),
       ),
@@ -525,12 +525,12 @@ class _HeaderWidgetState extends ConsumerState<HeaderWidget>
                 height: 46,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: accentColor.withOpacity(pulseOpacity),
+                  color: accentColor.withValues(alpha: pulseOpacity),
                   boxShadow: [
                     // Continuous pulse glow — intensifies with grow
                     BoxShadow(
-                      color: accentColor.withOpacity(
-                        (isDark ? 0.15 : 0.1) +
+                      color: accentColor.withValues(
+                        alpha: (isDark ? 0.15 : 0.1) +
                             ((isDark ? 0.25 : 0.15) * growGlow),
                       ),
                       blurRadius: 8 + (14 * growGlow),
@@ -539,14 +539,14 @@ class _HeaderWidgetState extends ConsumerState<HeaderWidget>
                     // Inner warm glow when "lit up"
                     if (growGlow > 0.4)
                       BoxShadow(
-                        color: accentColor.withOpacity(0.12 * growGlow),
+                        color: accentColor.withValues(alpha: 0.12 * growGlow),
                         blurRadius: 24 * growGlow,
                         spreadRadius: -2,
                       ),
                     // Burst glow on page visit
                     if (_glowBurst.value > 0.01)
                       BoxShadow(
-                        color: accentColor.withOpacity(burstOpacity),
+                        color: accentColor.withValues(alpha: burstOpacity),
                         blurRadius: burstRadius,
                         spreadRadius: 3 * _glowBurst.value,
                       ),
@@ -555,7 +555,7 @@ class _HeaderWidgetState extends ConsumerState<HeaderWidget>
                 child: Icon(
                   Icons.lightbulb_outline_rounded,
                   size: 22,
-                  color: accentColor.withOpacity(0.55 + (0.45 * growGlow)),
+                  color: accentColor.withValues(alpha: 0.55 + (0.45 * growGlow)),
                 ),
               ),
             ),

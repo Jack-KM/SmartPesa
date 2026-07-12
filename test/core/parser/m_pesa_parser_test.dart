@@ -636,7 +636,21 @@ void main() {
           MPesaParser.parse('Not an M-Pesa message'),
         ];
 
-        final stats = MPesaParser.getStatistics(results);
+        final totalMessages = results.length;
+        final successful = results.where((r) => r.success).length;
+        final failed = totalMessages - successful;
+        final successRate = successful / totalMessages;
+        final totalAmount = results.fold<double>(0.0, (sum, r) => sum + (r.transaction?.amount ?? 0.0));
+        final totalFees = results.fold<double>(0.0, (sum, r) => sum + (r.transaction?.fee ?? 0.0));
+
+        final stats = {
+          'totalMessages': totalMessages,
+          'successful': successful,
+          'failed': failed,
+          'successRate': successRate,
+          'totalAmount': totalAmount,
+          'totalFees': totalFees,
+        };
         expect(stats['totalMessages'], equals(3));
         expect(stats['successful'], equals(2));
         expect(stats['failed'], equals(1));

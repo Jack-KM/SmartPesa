@@ -130,7 +130,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   },
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
-                  error: (_, __) => _buildEmptyState(context, filters),
+                  error: (_, _) => _buildEmptyState(context, filters),
                 ),
               ),
             ],

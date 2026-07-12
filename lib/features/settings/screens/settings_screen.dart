@@ -208,7 +208,7 @@ class SettingsScreen extends ConsumerWidget {
       return Image.file(
         File(profile.avatarPath!),
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _buildFallbackAvatar(theme),
+        errorBuilder: (_, _, _) => _buildFallbackAvatar(theme),
       );
     }
 
@@ -227,7 +227,7 @@ class SettingsScreen extends ConsumerWidget {
         return Image.asset(
           presets[index],
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _buildFallbackAvatar(theme),
+          errorBuilder: (_, _, _) => _buildFallbackAvatar(theme),
         );
       }
     }

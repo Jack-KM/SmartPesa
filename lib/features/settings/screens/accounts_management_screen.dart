@@ -30,7 +30,7 @@ class AccountsManagementScreen extends ConsumerWidget {
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => const Center(child: Text('Error loading accounts')),
+        error: (_, _) => const Center(child: Text('Error loading accounts')),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddAccountDialog(context, ref),
@@ -250,7 +250,7 @@ class _AccountDialogState extends State<_AccountDialog> {
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
-            value: _selectedType,
+            initialValue: _selectedType,
             decoration: const InputDecoration(
               labelText: 'Account Type',
               border: OutlineInputBorder(),

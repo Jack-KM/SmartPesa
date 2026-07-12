@@ -89,7 +89,7 @@ class AppearanceSettingsScreen extends ConsumerWidget {
               spacing: 12,
               runSpacing: 12,
               children: presetColors.map((color) {
-                final isSelected = color.value == themeSettings.accentColor.value;
+                final isSelected = color.toARGB32() == themeSettings.accentColor.toARGB32();
                 return GestureDetector(
                   onTap: () {
                     ref.read(themeSettingsProvider.notifier).setAccentColor(color);

@@ -237,7 +237,7 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet>
       return Image.file(
         File(_tempAvatarPath!),
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _buildFallbackAvatar(theme),
+        errorBuilder: (_, _, _) => _buildFallbackAvatar(theme),
       );
     }
 
@@ -248,7 +248,7 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet>
       return Image.asset(
         _presetAvatars[_tempPresetIndex!],
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _buildFallbackAvatar(theme),
+        errorBuilder: (_, _, _) => _buildFallbackAvatar(theme),
       );
     }
 
@@ -315,7 +315,7 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet>
               child: Image.asset(
                 _presetAvatars[index],
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Container(
+                errorBuilder: (_, _, _) => Container(
                   color: theme.colorScheme.surfaceContainerHighest,
                   child: Icon(
                     Icons.person_rounded,

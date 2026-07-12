@@ -23,7 +23,7 @@ class MonthPicker extends ConsumerWidget {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: months.length + 1, // +1 for "All" chip
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           // First chip is "All"
           if (index == 0) {

@@ -124,7 +124,7 @@ class TransactionFiltersSheet extends ConsumerWidget {
                         );
                       },
                       loading: () => const CircularProgressIndicator(),
-                      error: (_, __) => const Text('Error loading accounts'),
+                      error: (_, _) => const Text('Error loading accounts'),
                     ),
 
                     const SizedBox(height: 24),
@@ -154,7 +154,7 @@ class TransactionFiltersSheet extends ConsumerWidget {
                         );
                       },
                       loading: () => const CircularProgressIndicator(),
-                      error: (_, __) => const Text('Error loading categories'),
+                      error: (_, _) => const Text('Error loading categories'),
                     ),
 
                     const SizedBox(height: 32),

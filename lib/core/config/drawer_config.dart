@@ -1,24 +1,43 @@
 import 'package:flutter/material.dart';
-import 'package:smartpesa/core/models/drawer_destination.dart';
 import 'package:smartpesa/core/routes/app_router.dart';
+
+class DrawerDestination {
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final String route;
+
+  const DrawerDestination({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.route,
+  });
+}
 
 const List<DrawerDestination> drawerDestinations = [
   DrawerDestination(
-    label: 'Loans',
-    icon: Icons.handshake_outlined,
-    selectedIcon: Icons.handshake,
-    route: AppRoutes.loans,
+    icon: Icons.bolt_outlined,
+    selectedIcon: Icons.bolt,
+    label: 'Fuliza',
+    route: AppRoutes.fuliza,
   ),
   DrawerDestination(
+    icon: Icons.receipt_long_outlined,
+    selectedIcon: Icons.receipt_long,
     label: 'Transaction Costs',
-    icon: Icons.money_off_outlined,
-    selectedIcon: Icons.money_off,
     route: AppRoutes.transactionCosts,
   ),
   DrawerDestination(
-    label: 'Categories',
+    icon: Icons.handshake_outlined,
+    selectedIcon: Icons.handshake,
+    label: 'Loans',
+    route: AppRoutes.loans,
+  ),
+  DrawerDestination(
     icon: Icons.category_outlined,
     selectedIcon: Icons.category,
+    label: 'Categories',
     route: AppRoutes.categories,
   ),
 ];

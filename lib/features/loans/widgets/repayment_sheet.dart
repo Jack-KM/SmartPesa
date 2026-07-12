@@ -236,7 +236,7 @@ class _RepaymentSheetState extends ConsumerState<RepaymentSheet> {
                             child: LinearProgressIndicator(),
                           ),
                         ),
-                        error: (_, __) => const SizedBox.shrink(),
+                        error: (_, _) => const SizedBox.shrink(),
                       ),
                       const SizedBox(height: 24),
 

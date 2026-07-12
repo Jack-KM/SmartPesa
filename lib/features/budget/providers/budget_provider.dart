@@ -1,36 +1,89 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smartpesa/core/constants/app_colors.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
+import 'package:flutter/material.dart';
 
-/// Provider for all budgets
+// ─────────────────────────────────────────────────────────────
+// CORE BUDGET PROVIDERS
+// ─────────────────────────────────────────────────────────────
+
+/// All budgets from the database (reactive stream)
 final budgetsProvider = StreamProvider<List<Budget>>((ref) {
   final database = ref.watch(databaseProvider);
   return database.select(database.budgets).watch();
 });
 
-/// Budget progress data for a specific category
+/// Budget for a specific category
+final budgetByCategoryProvider =
+    Provider.family<Budget?, String>((ref, category) {
+  final budgets = ref.watch(budgetsProvider).asData?.value ?? [];
+  try {
+    return budgets.firstWhere((b) => b.category == category);
+  } catch (_) {
+    return null;
+  }
+});
+
+// ─────────────────────────────────────────────────────────────
+// BUDGET PROGRESS TRACKING
+// ─────────────────────────────────────────────────────────────
+
+/// Status of a budget based on spending percentage
+enum BudgetStatus {
+  safe, // 0-79%
+  warning, // 80-99%
+  overBudget; // 100%+
+
+  Color get color {
+    switch (this) {
+      case safe:
+        return AppColors.success;
+      case warning:
+        return AppColors.warning;
+      case overBudget:
+        return AppColors.error;
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case safe:
+        return 'On Track';
+      case warning:
+        return 'Near Limit';
+      case overBudget:
+        return 'Over Budget';
+    }
+  }
+}
+
+/// Progress data for a single budget
 class BudgetProgress {
   final Budget budget;
   final double spent;
+  final double remaining;
   final double percentage;
   final BudgetStatus status;
+  final int transactionCount;
 
   BudgetProgress({
     required this.budget,
     required this.spent,
+    required this.remaining,
     required this.percentage,
     required this.status,
+    required this.transactionCount,
   });
+
+  /// How much can be spent per day for the rest of the month
+  double dailyAllowance(int daysRemaining) {
+    if (daysRemaining <= 0 || remaining <= 0) return 0;
+    return remaining / daysRemaining;
+  }
 }
 
-/// Budget status based on spending percentage
-enum BudgetStatus {
-  safe,      // 0-79%
-  warning,   // 80-99%
-  overBudget // 100%+
-}
-
-/// Provider for budget progress (spending vs limit for current month)
+/// Calculate budget progress for all budgets
 final budgetProgressProvider = Provider<List<BudgetProgress>>((ref) {
   final budgetsAsync = ref.watch(budgetsProvider);
   final transactionsAsync = ref.watch(transactionsProvider);
@@ -39,26 +92,36 @@ final budgetProgressProvider = Provider<List<BudgetProgress>>((ref) {
     data: (budgets) {
       return transactionsAsync.when(
         data: (transactions) {
-          // Calculate current month spending per category
           final now = DateTime.now();
           final currentMonth = DateTime(now.year, now.month);
           final nextMonth = DateTime(now.year, now.month + 1);
 
+          // Group spending by category for current month
           final Map<String, double> categorySpending = {};
+          final Map<String, int> categoryTxCount = {};
 
           for (final txn in transactions) {
-            if (txn.type == 'expense' &&
-                txn.timestamp.isAfter(currentMonth.subtract(const Duration(seconds: 1))) &&
-                txn.timestamp.isBefore(nextMonth)) {
-              final spent = txn.amount + txn.fee;
-              categorySpending[txn.category] = (categorySpending[txn.category] ?? 0) + spent;
+            if (txn.type != 'expense') continue;
+            if (!txn.timestamp.isAfter(currentMonth) ||
+                !txn.timestamp.isBefore(nextMonth)) {
+              continue;
             }
+
+            final spent = txn.amount + txn.fee;
+            categorySpending[txn.category] =
+                (categorySpending[txn.category] ?? 0) + spent;
+            categoryTxCount[txn.category] =
+                (categoryTxCount[txn.category] ?? 0) + 1;
           }
 
           // Build progress for each budget
           return budgets.map((budget) {
             final spent = categorySpending[budget.category] ?? 0;
-            final percentage = budget.monthlyLimit > 0 ? (spent / budget.monthlyLimit) * 100 : 0.0;
+            final txCount = categoryTxCount[budget.category] ?? 0;
+            final remaining = budget.monthlyLimit - spent;
+            final percentage = budget.monthlyLimit > 0
+                ? (spent / budget.monthlyLimit) * 100
+                : 0.0;
 
             BudgetStatus status;
             if (percentage >= 100) {
@@ -72,8 +135,10 @@ final budgetProgressProvider = Provider<List<BudgetProgress>>((ref) {
             return BudgetProgress(
               budget: budget,
               spent: spent,
+              remaining: remaining,
               percentage: percentage,
               status: status,
+              transactionCount: txCount,
             );
           }).toList();
         },
@@ -86,47 +151,18 @@ final budgetProgressProvider = Provider<List<BudgetProgress>>((ref) {
   );
 });
 
-/// Calculate suggested budget amount for a category based on historical spending
-Future<double?> calculateSuggestedBudget(
-  String category,
-  List<Transaction> transactions,
-) async {
-  final now = DateTime.now();
+// ─────────────────────────────────────────────────────────────
+// MONTHLY OVERVIEW & PACING
+// ─────────────────────────────────────────────────────────────
 
-  // Look back 3 months
-  final threeMonthsAgo = DateTime(now.year, now.month - 3);
-
-  // Group spending by month
-  final Map<String, double> monthlySpending = {};
-
-  for (final txn in transactions) {
-    if (txn.type == 'expense' &&
-        txn.category == category &&
-        txn.timestamp.isAfter(threeMonthsAgo)) {
-      final monthKey = '${txn.timestamp.year}-${txn.timestamp.month}';
-      final spent = txn.amount + txn.fee;
-      monthlySpending[monthKey] = (monthlySpending[monthKey] ?? 0) + spent;
-    }
-  }
-
-  // No history = return null (no suggestion)
-  if (monthlySpending.isEmpty) {
-    return null;
-  }
-
-  // Calculate average
-  final total = monthlySpending.values.fold<double>(0, (sum, amount) => sum + amount);
-  final average = total / monthlySpending.length;
-
-  // Round up to nearest 100
-  return ((average / 100).ceil() * 100).toDouble();
-}
-/// Overall monthly budget vs spend, with pacing
+/// Overall monthly budget summary with pacing analysis
 class MonthlyOverview {
   final double totalBudgeted;
   final double totalSpent;
+  final double totalRemaining;
   final int daysElapsed;
   final int daysInMonth;
+  final int daysRemaining;
   final double overallPercentage;
 
   MonthlyOverview({
@@ -134,18 +170,44 @@ class MonthlyOverview {
     required this.totalSpent,
     required this.daysElapsed,
     required this.daysInMonth,
-  }) : overallPercentage =
-           totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0.0;
+  })  : totalRemaining = totalBudgeted - totalSpent,
+        daysRemaining = daysInMonth - daysElapsed,
+        overallPercentage =
+            totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0.0;
 
-  /// What % of the month has elapsed — compare against overallPercentage
-  /// to tell if spending is ahead of or behind pace.
-  double get expectedPercentageByNow =>
+  /// What % of the month has elapsed
+  double get timeElapsedPercentage =>
       daysInMonth > 0 ? (daysElapsed / daysInMonth) * 100 : 0.0;
 
-  bool get isAheadOfPace => overallPercentage > expectedPercentageByNow + 5;
+  /// Is spending ahead of pace? (>5% ahead)
+  bool get isAheadOfPace =>
+      overallPercentage > timeElapsedPercentage + 5;
 
+  /// Is spending behind pace? (>5% behind)
+  bool get isBehindPace =>
+      overallPercentage < timeElapsedPercentage - 5;
+
+  /// Projected spending at month end based on current pace
   double get projectedMonthEndSpend =>
       daysElapsed > 0 ? (totalSpent / daysElapsed) * daysInMonth : totalSpent;
+
+  /// How much over/under budget at month end (projected)
+  double get projectedVariance => projectedMonthEndSpend - totalBudgeted;
+
+  /// Safe to spend per day for rest of month
+  double get dailyAllowance =>
+      daysRemaining > 0 && totalRemaining > 0
+          ? totalRemaining / daysRemaining
+          : 0;
+
+  /// Status message
+  String get statusMessage {
+    if (totalBudgeted == 0) return 'No budgets set';
+    if (overallPercentage >= 100) return 'Over budget';
+    if (isAheadOfPace) return 'Spending too fast';
+    if (isBehindPace) return 'Under budget';
+    return 'On track';
+  }
 }
 
 final monthlyOverviewProvider = Provider<MonthlyOverview>((ref) {
@@ -165,8 +227,49 @@ final monthlyOverviewProvider = Provider<MonthlyOverview>((ref) {
   );
 });
 
-/// Types of actionable suggestions
-enum InsightType { unbudgetedSpending, chronicOverBudget, feeLeakage, biggestIncrease }
+// ─────────────────────────────────────────────────────────────
+// BUDGET SUGGESTIONS
+// ─────────────────────────────────────────────────────────────
+
+/// Suggest a budget amount based on 3-month spending history
+final suggestedBudgetProvider =
+    FutureProvider.family<double?, String>((ref, category) async {
+  final transactions = await ref.watch(transactionsProvider.future);
+  final now = DateTime.now();
+  final threeMonthsAgo = DateTime(now.year, now.month - 3);
+
+  // Group spending by month for this category
+  final Map<String, double> monthlySpending = {};
+
+  for (final txn in transactions) {
+    if (txn.type != 'expense' || txn.category != category) continue;
+    if (!txn.timestamp.isAfter(threeMonthsAgo)) continue;
+
+    final monthKey = '${txn.timestamp.year}-${txn.timestamp.month}';
+    final spent = txn.amount + txn.fee;
+    monthlySpending[monthKey] = (monthlySpending[monthKey] ?? 0) + spent;
+  }
+
+  if (monthlySpending.isEmpty) return null;
+
+  // Calculate average and round up to nearest 100
+  final total = monthlySpending.values.fold<double>(0, (sum, v) => sum + v);
+  final average = total / monthlySpending.length;
+  return ((average / 100).ceil() * 100).toDouble();
+});
+
+// ─────────────────────────────────────────────────────────────
+// SMART INSIGHTS & SUGGESTIONS
+// ─────────────────────────────────────────────────────────────
+
+enum InsightType {
+  unbudgetedSpending,
+  chronicOverBudget,
+  feeLeakage,
+  biggestIncrease,
+  underutilizedBudget,
+  pacingWarning,
+}
 
 class BudgetInsight {
   final InsightType type;
@@ -174,6 +277,8 @@ class BudgetInsight {
   final String title;
   final String message;
   final double? suggestedAmount;
+  final IconData icon;
+  final Color color;
 
   BudgetInsight({
     required this.type,
@@ -181,10 +286,12 @@ class BudgetInsight {
     required this.title,
     required this.message,
     this.suggestedAmount,
+    required this.icon,
+    required this.color,
   });
 }
 
-/// Actionable "ways to improve" suggestions, derived from spending patterns.
+/// Generate actionable insights from spending patterns
 final budgetInsightsProvider = Provider<List<BudgetInsight>>((ref) {
   final budgetsAsync = ref.watch(budgetsProvider);
   final transactionsAsync = ref.watch(transactionsProvider);
@@ -209,12 +316,13 @@ List<BudgetInsight> _buildInsights(
   final twoMonthsAgo = DateTime(now.year, now.month - 2);
   final budgetedCategories = budgets.map((b) => b.category).toSet();
 
-  // Group spend by category per month key, e.g. "2026-7"
+  // Group spending by category and month
   final Map<String, Map<String, double>> spendByCategoryMonth = {};
-  final Map<String, double> feesByCategory = {}; // current month only
+  final Map<String, double> feesByCategoryCurrentMonth = {};
 
   for (final txn in transactions) {
     if (txn.type != 'expense') continue;
+
     final monthKey = '${txn.timestamp.year}-${txn.timestamp.month}';
     final total = txn.amount + txn.fee;
 
@@ -222,21 +330,23 @@ List<BudgetInsight> _buildInsights(
     spendByCategoryMonth[txn.category]![monthKey] =
         (spendByCategoryMonth[txn.category]![monthKey] ?? 0) + total;
 
+    // Track fees for current month
     final txnMonth = DateTime(txn.timestamp.year, txn.timestamp.month);
     if (txnMonth == currentMonth) {
-      feesByCategory[txn.category] =
-          (feesByCategory[txn.category] ?? 0) + txn.fee;
+      feesByCategoryCurrentMonth[txn.category] =
+          (feesByCategoryCurrentMonth[txn.category] ?? 0) + txn.fee;
     }
   }
 
   String keyOf(DateTime d) => '${d.year}-${d.month}';
 
-  // 1. Unbudgeted categories with real spending this month
+  // 1. Unbudgeted categories with significant spending
   for (final entry in spendByCategoryMonth.entries) {
     final category = entry.key;
     if (budgetedCategories.contains(category)) continue;
+
     final currentSpend = entry.value[keyOf(currentMonth)] ?? 0;
-    if (currentSpend < 500) continue; // ignore noise
+    if (currentSpend < 500) continue; // Ignore noise
 
     final avg = entry.value.values.isEmpty
         ? 0.0
@@ -250,15 +360,19 @@ List<BudgetInsight> _buildInsights(
       message:
           'You\'ve spent Ksh ${currentSpend.toStringAsFixed(0)} on $category this month with no limit set.',
       suggestedAmount: suggested > 0 ? suggested : null,
+      icon: Icons.add_circle_outline,
+      color: AppColors.primary,
     ));
   }
 
-  // 2. Chronic over-budget: last 2 months both over the current limit
+  // 2. Chronic over-budget (2+ months)
   for (final budget in budgets) {
     final history = spendByCategoryMonth[budget.category];
     if (history == null) continue;
+
     final last = history[keyOf(lastMonth)] ?? 0;
     final prev = history[keyOf(twoMonthsAgo)] ?? 0;
+
     if (last > budget.monthlyLimit && prev > budget.monthlyLimit) {
       final threeMonthTotal =
           last + prev + (history[keyOf(currentMonth)] ?? 0);
@@ -268,28 +382,34 @@ List<BudgetInsight> _buildInsights(
       insights.add(BudgetInsight(
         type: InsightType.chronicOverBudget,
         category: budget.category,
-        title: '${budget.category} is over budget again',
+        title: '${budget.category} over budget again',
         message:
-            'You\'ve gone over your Ksh ${budget.monthlyLimit.toStringAsFixed(0)} limit for 2 months running. Your real average is closer to Ksh ${suggested.toStringAsFixed(0)}.',
+            'You\'ve exceeded your Ksh ${budget.monthlyLimit.toStringAsFixed(0)} limit for 2 months. Average spending is Ksh ${suggested.toStringAsFixed(0)}.',
         suggestedAmount: suggested,
+        icon: Icons.trending_up,
+        color: AppColors.error,
       ));
     }
   }
 
-  // 3. Fee leakage this month
-  for (final entry in feesByCategory.entries) {
+  // 3. Fee leakage (>10% of spending is fees)
+  for (final entry in feesByCategoryCurrentMonth.entries) {
     final category = entry.key;
     final fees = entry.value;
     final spend = spendByCategoryMonth[category]?[keyOf(currentMonth)] ?? 0;
+
     if (spend <= 0 || fees < 50) continue;
+
     final feeRatio = fees / spend;
     if (feeRatio >= 0.10) {
       insights.add(BudgetInsight(
         type: InsightType.feeLeakage,
         category: category,
-        title: 'Fees are eating into $category',
+        title: 'High fees on $category',
         message:
-            'Ksh ${fees.toStringAsFixed(0)} (${(feeRatio * 100).toStringAsFixed(0)}%) of your $category spend this month was transaction fees.',
+            'Ksh ${fees.toStringAsFixed(0)} (${(feeRatio * 100).toStringAsFixed(0)}%) of your $category spending this month was transaction fees.',
+        icon: Icons.receipt_long,
+        color: AppColors.warning,
       ));
     }
   }
@@ -297,24 +417,82 @@ List<BudgetInsight> _buildInsights(
   // 4. Biggest month-on-month increase
   String? biggestCategory;
   double biggestIncrease = 0;
+
   for (final entry in spendByCategoryMonth.entries) {
     final current = entry.value[keyOf(currentMonth)] ?? 0;
     final previous = entry.value[keyOf(lastMonth)] ?? 0;
     final increase = current - previous;
+
     if (increase > biggestIncrease && previous > 0) {
       biggestIncrease = increase;
       biggestCategory = entry.key;
     }
   }
+
   if (biggestCategory != null && biggestIncrease >= 500) {
     insights.add(BudgetInsight(
       type: InsightType.biggestIncrease,
       category: biggestCategory,
-      title: '$biggestCategory jumped this month',
+      title: '$biggestCategory spending jumped',
       message:
           'Spending on $biggestCategory is up Ksh ${biggestIncrease.toStringAsFixed(0)} vs last month.',
+      icon: Icons.arrow_upward,
+      color: AppColors.error,
     ));
   }
+
+  // 5. Underutilized budgets (<50% used with 75% of month elapsed)
+  final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+  final daysElapsed = now.day;
+  final timeElapsed = daysElapsed / daysInMonth;
+
+  if (timeElapsed >= 0.75) {
+    for (final budget in budgets) {
+      final spent = spendByCategoryMonth[budget.category]?[keyOf(currentMonth)] ?? 0;
+      final percentage = (spent / budget.monthlyLimit) * 100;
+
+      if (percentage < 50 && budget.monthlyLimit >= 1000) {
+        insights.add(BudgetInsight(
+          type: InsightType.underutilizedBudget,
+          category: budget.category,
+          title: '${budget.category} budget too high?',
+          message:
+              'You\'ve only used ${percentage.toStringAsFixed(0)}% of your Ksh ${budget.monthlyLimit.toStringAsFixed(0)} budget with ${daysInMonth - daysElapsed} days left.',
+          icon: Icons.trending_down,
+          color: AppColors.primary,
+        ));
+      }
+    }
+  }
+
+  // 6. Pacing warnings (spending too fast)
+  for (final budget in budgets) {
+    final spent = spendByCategoryMonth[budget.category]?[keyOf(currentMonth)] ?? 0;
+    final percentage = (spent / budget.monthlyLimit) * 100;
+    final expectedPercentage = timeElapsed * 100;
+
+    if (percentage > expectedPercentage + 20 && budget.monthlyLimit >= 1000) {
+      insights.add(BudgetInsight(
+        type: InsightType.pacingWarning,
+        category: budget.category,
+        title: '${budget.category} spending too fast',
+        message:
+            'You\'ve used ${percentage.toStringAsFixed(0)}% of your budget but only ${(timeElapsed * 100).toStringAsFixed(0)}% of the month has passed.',
+        icon: Icons.speed,
+        color: AppColors.warning,
+      ));
+    }
+  }
+
+  // Sort by priority (errors first, then warnings, then info)
+  insights.sort((a, b) {
+    final priority = {
+      AppColors.error: 0,
+      AppColors.warning: 1,
+      AppColors.primary: 2,
+    };
+    return (priority[a.color] ?? 3).compareTo(priority[b.color] ?? 3);
+  });
 
   return insights;
 }

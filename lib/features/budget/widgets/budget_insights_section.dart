@@ -1,41 +1,73 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:smartpesa/core/constants/app_colors.dart';
 import 'package:smartpesa/features/budget/providers/budget_provider.dart';
 
-class BudgetInsightsSection extends StatelessWidget {
-  final List<BudgetInsight> insights;
+/// Displays actionable budget insights from the provider.
+/// Automatically watches [budgetInsightsProvider].
+class BudgetInsightsSection extends ConsumerWidget {
   final void Function(BudgetInsight insight)? onSuggestedAmountTap;
 
   const BudgetInsightsSection({
     super.key,
-    required this.insights,
     this.onSuggestedAmountTap,
   });
 
   @override
-  Widget build(BuildContext context) {
-    if (insights.isEmpty) return const SizedBox.shrink();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final insights = ref.watch(budgetInsightsProvider);
     final theme = Theme.of(context);
+
+    if (insights.isEmpty) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Section header
           Row(
             children: [
-              Icon(Icons.lightbulb_outline,
-                  size: 18, color: theme.colorScheme.primary),
-              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: AppColors.accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  Icons.lightbulb_outline_rounded,
+                  size: 16,
+                  color: AppColors.accent,
+                ),
+              ),
+              const SizedBox(width: 8),
               Text(
                 'Ways to improve',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${insights.length}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+
+          // Insights list
           ...insights.map((insight) => _InsightTile(
                 insight: insight,
                 onSuggestedAmountTap: onSuggestedAmountTap,
@@ -46,42 +78,53 @@ class BudgetInsightsSection extends StatelessWidget {
   }
 }
 
+/// Single insight card with icon, title, message, and optional action button.
 class _InsightTile extends StatelessWidget {
   final BudgetInsight insight;
   final void Function(BudgetInsight insight)? onSuggestedAmountTap;
 
-  const _InsightTile({required this.insight, this.onSuggestedAmountTap});
-
-  IconData get _icon {
-    switch (insight.type) {
-      case InsightType.unbudgetedSpending:
-        return Icons.warning_amber_rounded;
-      case InsightType.chronicOverBudget:
-        return Icons.trending_up;
-      case InsightType.feeLeakage:
-        return Icons.receipt_long;
-      case InsightType.biggestIncrease:
-        return Icons.north_east;
-    }
-  }
+  const _InsightTile({
+    required this.insight,
+    this.onSuggestedAmountTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final currencyFormat =
-        NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
+    final currencyFormat = NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      color: insight.color.withValues(alpha: 0.06),
       elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: insight.color.withValues(alpha: 0.15),
+          width: 1,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(_icon, size: 20, color: theme.colorScheme.primary),
-            const SizedBox(width: 10),
+            // Icon with colored background
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: insight.color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                insight.icon,
+                size: 18,
+                color: insight.color,
+              ),
+            ),
+            const SizedBox(width: 12),
+
+            // Content
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -92,27 +135,41 @@ class _InsightTile extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     insight.message,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
+                      height: 1.4,
                     ),
                   ),
+
+                  // Suggested amount action button
                   if (insight.suggestedAmount != null &&
                       onSuggestedAmountTap != null) ...[
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 32),
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 12),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: () => onSuggestedAmountTap!(insight),
-                      child: Text(
-                        'Set budget to ${currencyFormat.format(insight.suggestedAmount)}',
-                        style: theme.textTheme.labelSmall,
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 32,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: insight.color,
+                          side: BorderSide(
+                            color: insight.color.withValues(alpha: 0.4),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed: () => onSuggestedAmountTap!(insight),
+                        icon: const Icon(Icons.add_circle_outline, size: 14),
+                        label: Text(
+                          'Set budget to ${currencyFormat.format(insight.suggestedAmount)}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ),
                   ],

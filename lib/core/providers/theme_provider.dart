@@ -24,21 +24,20 @@ class ThemeSettings {
 }
 
 /// Theme settings notifier with SharedPreferences persistence
-class ThemeSettingsNotifier extends StateNotifier<ThemeSettings> {
+class ThemeSettingsNotifier extends Notifier<ThemeSettings> {
   static const String _themeModeKey = 'theme_mode';
   static const String _accentColorKey = 'accent_color';
 
-  final SharedPreferences _prefs;
+  late final SharedPreferences _prefs;
 
-  ThemeSettingsNotifier(this._prefs) : super(ThemeSettings()) {
-    _loadSettings();
-  }
+  @override
+  ThemeSettings build() {
+    _prefs = ref.watch(sharedPreferencesProvider);
 
-  void _loadSettings() {
     final themeModeIndex = _prefs.getInt(_themeModeKey);
     final accentColorValue = _prefs.getInt(_accentColorKey);
 
-    state = ThemeSettings(
+    return ThemeSettings(
       themeMode: themeModeIndex != null
           ? ThemeMode.values[themeModeIndex]
           : ThemeMode.system,
@@ -54,7 +53,7 @@ class ThemeSettingsNotifier extends StateNotifier<ThemeSettings> {
   }
 
   Future<void> setAccentColor(Color color) async {
-    await _prefs.setInt(_accentColorKey, color.value);
+    await _prefs.setInt(_accentColorKey, color.toARGB32());
     state = state.copyWith(accentColor: color);
   }
 }
@@ -66,7 +65,6 @@ final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
 
 /// Provider for theme settings
 final themeSettingsProvider =
-    StateNotifierProvider<ThemeSettingsNotifier, ThemeSettings>((ref) {
-  final prefs = ref.watch(sharedPreferencesProvider);
-  return ThemeSettingsNotifier(prefs);
+    NotifierProvider<ThemeSettingsNotifier, ThemeSettings>(() {
+  return ThemeSettingsNotifier();
 });

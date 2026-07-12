@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
 import 'package:smartpesa/features/settings/providers/user_profile_provider.dart';
@@ -97,7 +98,7 @@ final homeStatsProvider = Provider<HomeStats>((ref) {
           currentMonthIncome: 0,
           currentMonthExpense: 0,
         ),
-        error: (_, __) => const HomeStats(
+        error: (_, _) => const HomeStats(
           totalBalance: 0,
           currentMonthIncome: 0,
           currentMonthExpense: 0,
@@ -109,7 +110,7 @@ final homeStatsProvider = Provider<HomeStats>((ref) {
       currentMonthIncome: 0,
       currentMonthExpense: 0,
     ),
-    error: (_, __) => const HomeStats(
+    error: (_, _) => const HomeStats(
       totalBalance: 0,
       currentMonthIncome: 0,
       currentMonthExpense: 0,
@@ -129,7 +130,7 @@ final recentTransactionsProvider =
       return sorted.take(limit).toList();
     },
     loading: () => [],
-    error: (_, __) => [],
+    error: (_, _) => [],
   );
 });
 
@@ -175,7 +176,7 @@ final categorySpendingProvider = Provider<List<CategorySpending>>((ref) {
       return spending.take(5).toList(); // Top 5 categories
     },
     loading: () => [],
-    error: (_, __) => [],
+    error: (_, _) => [],
   );
 });
 

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:smartpesa/features/home/providers/home_providers.dart';
-import 'dart:ui';
 
 class BalanceCard extends ConsumerWidget {
   const BalanceCard({super.key});
