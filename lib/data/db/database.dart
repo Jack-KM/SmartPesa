@@ -4,7 +4,6 @@ import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:smartpesa/data/db/tables.dart';
-import 'package:smartpesa/core/services/notification_service.dart';
 
 part 'database.g.dart';
 
@@ -120,30 +119,10 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<int> insertTransaction(
-    TransactionsCompanion transaction, {
-    NotificationService? notificationService,
-  }) async {
+    TransactionsCompanion transaction,
+  ) async {
     // Insert the transaction
     final id = await into(transactions).insert(transaction);
-
-    // Show notification after successful insert
-    if (notificationService != null) {
-      // Extract transaction details for notification
-      final amount = transaction.amount.value;
-      final type = transaction.type.value; // 'income' or 'expense'
-      final note = transaction.note.value;
-      final category = transaction.category.value;
-
-      // Determine notification content
-      final typeCapitalized = type == 'income' ? 'Income' : 'Expense';
-      final counterparty = note?.isNotEmpty == true ? note : category;
-
-      await notificationService.showTransactionSaved(
-        type: typeCapitalized,
-        amount: amount,
-        counterparty: counterparty,
-      );
-    }
 
     return id;
   }

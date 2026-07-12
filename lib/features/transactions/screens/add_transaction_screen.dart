@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smartpesa/core/constants/app_colors.dart';
 import 'package:smartpesa/core/parser/m_pesa_parser.dart';
 import 'package:smartpesa/data/models/parsed_transaction.dart';
-import 'package:smartpesa/core/services/notification_service.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/data/models/transaction_type.dart';
 import 'package:smartpesa/features/loans/providers/loans_provider.dart';
@@ -80,7 +79,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     }
 
     if (widget.autoPaste && tx == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _pasteFromClipboard());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _pasteFromClipboard(),
+      );
     }
   }
 
@@ -123,7 +124,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       final parsed = parseResult.transaction!;
 
       // ── Detect Fuliza ──
-      final isFuliza = parsed.type == TransactionType.fulizaDraw ||
+      final isFuliza =
+          parsed.type == TransactionType.fulizaDraw ||
           parsed.type == TransactionType.fulizaRepayment ||
           parsed.type == TransactionType.fulizaManualRepayment;
 
@@ -171,6 +173,11 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
               '[FulizaOutstanding:${parsed.fulizaOutstanding!.toStringAsFixed(2)}]',
             );
           }
+          // Mark as repayment if it's a repayment type
+          if (parsed.type == TransactionType.fulizaRepayment ||
+              parsed.type == TransactionType.fulizaManualRepayment) {
+            noteParts.add('[FulizaRepayment:true]');
+          }
         }
         _noteController.text = noteParts.join(' • ');
 
@@ -178,8 +185,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
           _balanceController.text = parsed.balance!.toStringAsFixed(2);
         }
 
-        _transactionType =
-            parsed.type.budgetCategory == 'Income' ? 'income' : 'expense';
+        _transactionType = parsed.type.budgetCategory == 'Income'
+            ? 'income'
+            : 'expense';
         _selectedCategoryId = null;
         _selectedDate = parsed.timestamp;
         _selectedTime = TimeOfDay.fromDateTime(parsed.timestamp);
@@ -251,9 +259,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
           ? fulizaTags.join(' • ')
           : '$existingNote • ${fulizaTags.join(' • ')}';
 
-      await database.updateTransaction(existing.copyWith(
-        note: drift.Value(updatedNote),
-      ));
+      await database.updateTransaction(
+        existing.copyWith(note: drift.Value(updatedNote)),
+      );
 
       if (mounted) {
         _showSnackBar(
@@ -290,7 +298,11 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 24),
+            Icon(
+              Icons.warning_amber_rounded,
+              color: AppColors.warning,
+              size: 24,
+            ),
             const SizedBox(width: 8),
             const Expanded(child: Text('Duplicate Detected')),
           ],
@@ -415,7 +427,11 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       }
 
       if (mounted) {
-        _showSnackBar('Transaction saved successfully', color: AppColors.success);
+        _showSnackBar(
+          'Transaction saved successfully',
+          color: AppColors.success,
+          atTop: true,
+        );
         Navigator.of(context).pop();
       }
     } catch (e) {
@@ -454,21 +470,22 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
           balance: drift.Value(balance),
           isLoanRelated: const drift.Value(false),
         ),
-        notificationService: ref.read(notificationServiceProvider),
       );
     } else {
-      await database.updateTransaction(existing.copyWith(
-        amount: amount,
-        fee: fee,
-        category: category,
-        type: _transactionType,
-        timestamp: timestamp,
-        accountId: accountId,
-        note: drift.Value(note),
-        balance: drift.Value(balance),
-        isLoanRelated: false,
-        loanId: const drift.Value(null),
-      ));
+      await database.updateTransaction(
+        existing.copyWith(
+          amount: amount,
+          fee: fee,
+          category: category,
+          type: _transactionType,
+          timestamp: timestamp,
+          accountId: accountId,
+          note: drift.Value(note),
+          balance: drift.Value(balance),
+          isLoanRelated: false,
+          loanId: const drift.Value(null),
+        ),
+      );
     }
 
     if (oldLoanId != null) await _refreshLoanStatus(database, oldLoanId);
@@ -493,15 +510,13 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       final counterparty = note?.isNotEmpty == true
           ? note!
           : direction == 'lent'
-              ? 'Loan recipient'
-              : 'Loan lender';
+          ? 'Loan recipient'
+          : 'Loan lender';
       if (loanId == null) {
-        final existingLoan =
-            await database.findActiveLoanByCounterpartyAndDirection(
-          counterparty,
-          direction,
-        );
-        loanId = existingLoan?.id ??
+        final existingLoan = await database
+            .findActiveLoanByCounterpartyAndDirection(counterparty, direction);
+        loanId =
+            existingLoan?.id ??
             await database.insertLoan(
               LoansCompanion.insert(
                 counterpartyName: counterparty,
@@ -514,16 +529,27 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
             );
       } else {
         final loan = await database.getLoanById(loanId);
-        await database.updateLoan(loan.copyWith(
-          counterpartyName: counterparty,
-          principalAmount: amount,
-          direction: direction,
-          startDate: timestamp,
-        ));
+        await database.updateLoan(
+          loan.copyWith(
+            counterpartyName: counterparty,
+            principalAmount: amount,
+            direction: direction,
+            startDate: timestamp,
+          ),
+        );
       }
 
-      await _upsertTransaction(database, amount, fee, category, timestamp,
-          accountId, note, balance, loanId);
+      await _upsertTransaction(
+        database,
+        amount,
+        fee,
+        category,
+        timestamp,
+        accountId,
+        note,
+        balance,
+        loanId,
+      );
       await _refreshLoanStatus(database, loanId);
       if (oldLoanId != null && oldLoanId != loanId) {
         await _refreshLoanStatus(database, oldLoanId);
@@ -538,12 +564,28 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
 
     if (_isRepaymentCategory(category)) {
       await _upsertRepaymentWithInterestSplit(
-        database, loanId, amount, fee, category, timestamp,
-        accountId, note, balance,
+        database,
+        loanId,
+        amount,
+        fee,
+        category,
+        timestamp,
+        accountId,
+        note,
+        balance,
       );
     } else {
-      await _upsertTransaction(database, amount, fee, category, timestamp,
-          accountId, note, balance, loanId);
+      await _upsertTransaction(
+        database,
+        amount,
+        fee,
+        category,
+        timestamp,
+        accountId,
+        note,
+        balance,
+        loanId,
+      );
     }
 
     await _refreshLoanStatus(database, loanId);
@@ -578,22 +620,42 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       final interestCategory = loan.direction == 'lent'
           ? interestReceivedCategory
           : interestPaidCategory;
-      await _upsertTransaction(database, remainingPrincipal, fee, category,
-          timestamp, accountId, note, balance, loanId);
-      await database.insertTransaction(TransactionsCompanion.insert(
-        amount: amount - remainingPrincipal,
-        fee: 0.0,
-        category: interestCategory,
-        type: loan.direction == 'lent' ? 'income' : 'expense',
-        timestamp: timestamp,
-        accountId: accountId,
-        note: drift.Value(note ?? 'Interest for ${loan.counterpartyName}'),
-        isLoanRelated: const drift.Value(true),
-        loanId: drift.Value(loanId),
-      ));
+      await _upsertTransaction(
+        database,
+        remainingPrincipal,
+        fee,
+        category,
+        timestamp,
+        accountId,
+        note,
+        balance,
+        loanId,
+      );
+      await database.insertTransaction(
+        TransactionsCompanion.insert(
+          amount: amount - remainingPrincipal,
+          fee: 0.0,
+          category: interestCategory,
+          type: loan.direction == 'lent' ? 'income' : 'expense',
+          timestamp: timestamp,
+          accountId: accountId,
+          note: drift.Value(note ?? 'Interest for ${loan.counterpartyName}'),
+          isLoanRelated: const drift.Value(true),
+          loanId: drift.Value(loanId),
+        ),
+      );
     } else {
-      await _upsertTransaction(database, amount, fee, category, timestamp,
-          accountId, note, balance, loanId);
+      await _upsertTransaction(
+        database,
+        amount,
+        fee,
+        category,
+        timestamp,
+        accountId,
+        note,
+        balance,
+        loanId,
+      );
     }
   }
 
@@ -610,31 +672,35 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   ) async {
     final existing = widget.transaction;
     if (existing == null) {
-      await database.insertTransaction(TransactionsCompanion.insert(
-        amount: amount,
-        fee: fee,
-        category: category,
-        type: _transactionType,
-        timestamp: timestamp,
-        accountId: accountId,
-        note: drift.Value(note),
-        balance: drift.Value(balance),
-        isLoanRelated: const drift.Value(true),
-        loanId: drift.Value(loanId),
-      ));
+      await database.insertTransaction(
+        TransactionsCompanion.insert(
+          amount: amount,
+          fee: fee,
+          category: category,
+          type: _transactionType,
+          timestamp: timestamp,
+          accountId: accountId,
+          note: drift.Value(note),
+          balance: drift.Value(balance),
+          isLoanRelated: const drift.Value(true),
+          loanId: drift.Value(loanId),
+        ),
+      );
     } else {
-      await database.updateTransaction(existing.copyWith(
-        amount: amount,
-        fee: fee,
-        category: category,
-        type: _transactionType,
-        timestamp: timestamp,
-        accountId: accountId,
-        note: drift.Value(note),
-        balance: drift.Value(balance),
-        isLoanRelated: true,
-        loanId: drift.Value(loanId),
-      ));
+      await database.updateTransaction(
+        existing.copyWith(
+          amount: amount,
+          fee: fee,
+          category: category,
+          type: _transactionType,
+          timestamp: timestamp,
+          accountId: accountId,
+          note: drift.Value(note),
+          balance: drift.Value(balance),
+          isLoanRelated: true,
+          loanId: drift.Value(loanId),
+        ),
+      );
     }
   }
 
@@ -672,7 +738,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       category == loanRepaymentReceivedCategory ||
       category == loanRepaymentMadeCategory;
 
-  void _showSnackBar(String message, {Color? color}) {
+  void _showSnackBar(String message, {Color? color, bool atTop = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -680,6 +746,13 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         backgroundColor: color,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        margin: atTop
+            ? EdgeInsets.only(
+                bottom: MediaQuery.of(context).size.height - 100,
+                left: 16,
+                right: 16,
+              )
+            : null,
       ),
     );
   }
@@ -690,8 +763,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final categoriesAsync =
-        ref.watch(categoriesByTypeProvider(_transactionType));
+    final categoriesAsync = ref.watch(
+      categoriesByTypeProvider(_transactionType),
+    );
     final accountsAsync = ref.watch(accountsProvider);
     final isEditing = widget.transaction != null;
     final theme = Theme.of(context);
@@ -750,11 +824,14 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                 prefixText: 'KES ',
                 border: OutlineInputBorder(),
               ),
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               validator: (value) {
-                if (value == null || value.isEmpty) return 'Please enter an amount';
-                if (double.tryParse(value) == null) return 'Please enter a valid number';
+                if (value == null || value.isEmpty)
+                  return 'Please enter an amount';
+                if (double.tryParse(value) == null)
+                  return 'Please enter a valid number';
                 return null;
               },
             ),
@@ -769,8 +846,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                 border: OutlineInputBorder(),
                 helperText: 'Enter 0 if no fee',
               ),
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               validator: (value) {
                 if (value == null || value.isEmpty) {
                   return 'Please enter transaction fee (0 if none)';
@@ -788,8 +866,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
               data: (categories) {
                 final tx = widget.transaction;
                 if (tx != null && _selectedCategoryId == null) {
-                  final match =
-                      categories.where((c) => c.name == tx.category);
+                  final match = categories.where((c) => c.name == tx.category);
                   if (match.isNotEmpty) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (mounted) {
@@ -881,8 +958,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                 border: OutlineInputBorder(),
                 helperText: 'Your balance after this transaction',
               ),
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               enabled: false,
             ),
             const SizedBox(height: 24),
@@ -915,9 +993,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         backgroundColor: theme.colorScheme.secondary,
         foregroundColor: theme.colorScheme.onSecondary,
         minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
@@ -932,9 +1008,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       decoration: BoxDecoration(
         color: AppColors.warning.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: AppColors.warning.withValues(alpha: 0.3),
-        ),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
@@ -977,7 +1051,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                     Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: theme.colorScheme.secondary.withValues(alpha: 0.15),
+                        color: theme.colorScheme.secondary.withValues(
+                          alpha: 0.15,
+                        ),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Icon(
@@ -1022,8 +1098,10 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         padding: EdgeInsets.only(right: 8),
       ),
       iconStyleData: IconStyleData(
-        icon: Icon(Icons.keyboard_arrow_down_rounded,
-            color: theme.colorScheme.onSurfaceVariant),
+        icon: Icon(
+          Icons.keyboard_arrow_down_rounded,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
         iconSize: 26,
       ),
       dropdownStyleData: _dropdownStyle(theme),
@@ -1056,7 +1134,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                     Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: theme.colorScheme.secondary.withValues(alpha: 0.15),
+                        color: theme.colorScheme.secondary.withValues(
+                          alpha: 0.15,
+                        ),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Icon(
@@ -1095,8 +1175,10 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         padding: EdgeInsets.only(right: 8),
       ),
       iconStyleData: IconStyleData(
-        icon: Icon(Icons.keyboard_arrow_down_rounded,
-            color: theme.colorScheme.onSurfaceVariant),
+        icon: Icon(
+          Icons.keyboard_arrow_down_rounded,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
         iconSize: 26,
       ),
       dropdownStyleData: _dropdownStyle(theme),
@@ -1118,9 +1200,11 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     return loansAsync.when(
       data: (loans) {
         final matches = loans
-            .where((loan) =>
-                loan.direction == direction &&
-                (loan.status == 'active' || loan.id == _selectedLoanId))
+            .where(
+              (loan) =>
+                  loan.direction == direction &&
+                  (loan.status == 'active' || loan.id == _selectedLoanId),
+            )
             .toList();
         final isInitial = _isInitialLoanCategory(category);
 
@@ -1148,8 +1232,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                         Container(
                           padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
-                            color: theme.colorScheme.secondary
-                                .withValues(alpha: 0.15),
+                            color: theme.colorScheme.secondary.withValues(
+                              alpha: 0.15,
+                            ),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Icon(
@@ -1192,8 +1277,10 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
             padding: EdgeInsets.only(right: 8),
           ),
           iconStyleData: IconStyleData(
-            icon: Icon(Icons.keyboard_arrow_down_rounded,
-                color: theme.colorScheme.onSurfaceVariant),
+            icon: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
             iconSize: 26,
           ),
           dropdownStyleData: _dropdownStyle(theme),

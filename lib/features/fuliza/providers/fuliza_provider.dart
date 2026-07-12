@@ -12,7 +12,9 @@ final fulizaMonthProvider = StateProvider<DateTime>((ref) {
 
 /// All transactions that used Fuliza in the selected month.
 /// Identified by [FulizaFee:...] tag in the note.
-final fulizaTransactionsProvider = FutureProvider<List<Transaction>>((ref) async {
+final fulizaTransactionsProvider = FutureProvider<List<Transaction>>((
+  ref,
+) async {
   final month = ref.watch(fulizaMonthProvider);
   final allTransactions = await ref.watch(transactionsProvider.future);
 
@@ -22,19 +24,22 @@ final fulizaTransactionsProvider = FutureProvider<List<Transaction>>((ref) async
   return allTransactions.where((tx) {
     final note = tx.note ?? '';
     if (!note.contains('[FulizaFee:')) return false;
-    return tx.timestamp.isAfter(startDate.subtract(const Duration(seconds: 1))) &&
+    return tx.timestamp.isAfter(
+          startDate.subtract(const Duration(seconds: 1)),
+        ) &&
         tx.timestamp.isBefore(endDate);
-  }).toList()
-    ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  }).toList()..sort((a, b) => b.timestamp.compareTo(a.timestamp));
 });
 
 /// All Fuliza transactions across ALL time (for debt calculation).
-final allFulizaTransactionsProvider = FutureProvider<List<Transaction>>((ref) async {
+final allFulizaTransactionsProvider = FutureProvider<List<Transaction>>((
+  ref,
+) async {
   final allTransactions = await ref.watch(transactionsProvider.future);
   return allTransactions.where((tx) {
-    final note = tx.note ?? '';
-    return note.contains('[FulizaFee:');
-  }).toList()
+      final note = tx.note ?? '';
+      return note.contains('[FulizaFee:');
+    }).toList()
     ..sort((a, b) => a.timestamp.compareTo(b.timestamp)); // oldest first
 });
 
@@ -86,12 +91,17 @@ final fulizaSummaryProvider = FutureProvider<FulizaSummary>((ref) async {
 
     totalAccessFees += fulizaFee;
 
-    // If the transaction is a repayment, track it
-    if (tx.type == 'income' && note.contains('[FulizaRepayment:')) {
+    // Check if this is a repayment transaction
+    // Fuliza repayments have category "Fuliza Repayment" or "Fuliza Manual Repayment"
+    final isRepayment =
+        tx.category == 'Fuliza Repayment' ||
+        tx.category == 'Fuliza Manual Repayment' ||
+        note.contains('[FulizaRepayment:true]');
+
+    if (isRepayment) {
       totalRepaid += tx.amount;
     } else {
-      // The transaction amount is what was paid using Fuliza
-      // The fulizaAmount tag stores the actual Fuliza portion
+      // This is a draw (borrowing) - use fulizaAmount if available, otherwise use transaction amount
       totalBorrowed += fulizaAmount > 0 ? fulizaAmount : tx.amount;
     }
   }
@@ -120,7 +130,13 @@ final fulizaSummaryProvider = FutureProvider<FulizaSummary>((ref) async {
       final amount = _extractFulizaAmount(note);
       allTimeAccessFees += fee;
 
-      if (tx.type == 'income' && note.contains('[FulizaRepayment:')) {
+      // Check if this is a repayment transaction
+      final isRepayment =
+          tx.category == 'Fuliza Repayment' ||
+          tx.category == 'Fuliza Manual Repayment' ||
+          note.contains('[FulizaRepayment:true]');
+
+      if (isRepayment) {
         allTimeRepaid += tx.amount;
       } else {
         allTimeBorrowed += amount > 0 ? amount : tx.amount;
@@ -130,7 +146,7 @@ final fulizaSummaryProvider = FutureProvider<FulizaSummary>((ref) async {
     // Calculated charges = outstanding - (borrowed - repaid)
     // This is the "hidden" cost that accumulates
     final netDebt = allTimeBorrowed - allTimeRepaid;
-    totalCalculatedCharges = currentOutstanding - netDebt;
+    totalCalculatedCharges = currentOutstanding! - netDebt;
     if (totalCalculatedCharges < 0) totalCalculatedCharges = 0;
   }
 
@@ -145,8 +161,9 @@ final fulizaSummaryProvider = FutureProvider<FulizaSummary>((ref) async {
 });
 
 /// Fuliza fees grouped by category for the selected month
-final fulizaFeesByCategoryProvider =
-    FutureProvider<Map<String, double>>((ref) async {
+final fulizaFeesByCategoryProvider = FutureProvider<Map<String, double>>((
+  ref,
+) async {
   final transactions = await ref.watch(fulizaTransactionsProvider.future);
   final feesByCategory = <String, double>{};
 
