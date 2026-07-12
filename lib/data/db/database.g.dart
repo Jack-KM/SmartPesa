@@ -2350,6 +2350,494 @@ class LoansCompanion extends UpdateCompanion<Loan> {
   }
 }
 
+class $FulizaRepaymentsTable extends FulizaRepayments
+    with TableInfo<$FulizaRepaymentsTable, FulizaRepayment> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FulizaRepaymentsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _confirmationCodeMeta = const VerificationMeta(
+    'confirmationCode',
+  );
+  @override
+  late final GeneratedColumn<String> confirmationCode = GeneratedColumn<String>(
+    'confirmation_code',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 8,
+      maxTextLength: 12,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amountMeta = const VerificationMeta('amount');
+  @override
+  late final GeneratedColumn<double> amount = GeneratedColumn<double>(
+    'amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _outstandingAfterMeta = const VerificationMeta(
+    'outstandingAfter',
+  );
+  @override
+  late final GeneratedColumn<double> outstandingAfter = GeneratedColumn<double>(
+    'outstanding_after',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _availableLimitMeta = const VerificationMeta(
+    'availableLimit',
+  );
+  @override
+  late final GeneratedColumn<double> availableLimit = GeneratedColumn<double>(
+    'available_limit',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _timestampMeta = const VerificationMeta(
+    'timestamp',
+  );
+  @override
+  late final GeneratedColumn<DateTime> timestamp = GeneratedColumn<DateTime>(
+    'timestamp',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _rawMessageMeta = const VerificationMeta(
+    'rawMessage',
+  );
+  @override
+  late final GeneratedColumn<String> rawMessage = GeneratedColumn<String>(
+    'raw_message',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    confirmationCode,
+    amount,
+    outstandingAfter,
+    availableLimit,
+    timestamp,
+    rawMessage,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'fuliza_repayments';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<FulizaRepayment> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('confirmation_code')) {
+      context.handle(
+        _confirmationCodeMeta,
+        confirmationCode.isAcceptableOrUnknown(
+          data['confirmation_code']!,
+          _confirmationCodeMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_confirmationCodeMeta);
+    }
+    if (data.containsKey('amount')) {
+      context.handle(
+        _amountMeta,
+        amount.isAcceptableOrUnknown(data['amount']!, _amountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_amountMeta);
+    }
+    if (data.containsKey('outstanding_after')) {
+      context.handle(
+        _outstandingAfterMeta,
+        outstandingAfter.isAcceptableOrUnknown(
+          data['outstanding_after']!,
+          _outstandingAfterMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_outstandingAfterMeta);
+    }
+    if (data.containsKey('available_limit')) {
+      context.handle(
+        _availableLimitMeta,
+        availableLimit.isAcceptableOrUnknown(
+          data['available_limit']!,
+          _availableLimitMeta,
+        ),
+      );
+    }
+    if (data.containsKey('timestamp')) {
+      context.handle(
+        _timestampMeta,
+        timestamp.isAcceptableOrUnknown(data['timestamp']!, _timestampMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_timestampMeta);
+    }
+    if (data.containsKey('raw_message')) {
+      context.handle(
+        _rawMessageMeta,
+        rawMessage.isAcceptableOrUnknown(data['raw_message']!, _rawMessageMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_rawMessageMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  FulizaRepayment map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return FulizaRepayment(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      confirmationCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}confirmation_code'],
+      )!,
+      amount: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}amount'],
+      )!,
+      outstandingAfter: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}outstanding_after'],
+      )!,
+      availableLimit: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}available_limit'],
+      ),
+      timestamp: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}timestamp'],
+      )!,
+      rawMessage: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}raw_message'],
+      )!,
+    );
+  }
+
+  @override
+  $FulizaRepaymentsTable createAlias(String alias) {
+    return $FulizaRepaymentsTable(attachedDatabase, alias);
+  }
+}
+
+class FulizaRepayment extends DataClass implements Insertable<FulizaRepayment> {
+  final int id;
+
+  /// The M-Pesa confirmation code
+  final String confirmationCode;
+
+  /// Amount repaid
+  final double amount;
+
+  /// Outstanding balance after repayment
+  final double outstandingAfter;
+
+  /// Available Fuliza limit after repayment
+  final double? availableLimit;
+
+  /// When the repayment happened
+  final DateTime timestamp;
+
+  /// The raw SMS message
+  final String rawMessage;
+  const FulizaRepayment({
+    required this.id,
+    required this.confirmationCode,
+    required this.amount,
+    required this.outstandingAfter,
+    this.availableLimit,
+    required this.timestamp,
+    required this.rawMessage,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['confirmation_code'] = Variable<String>(confirmationCode);
+    map['amount'] = Variable<double>(amount);
+    map['outstanding_after'] = Variable<double>(outstandingAfter);
+    if (!nullToAbsent || availableLimit != null) {
+      map['available_limit'] = Variable<double>(availableLimit);
+    }
+    map['timestamp'] = Variable<DateTime>(timestamp);
+    map['raw_message'] = Variable<String>(rawMessage);
+    return map;
+  }
+
+  FulizaRepaymentsCompanion toCompanion(bool nullToAbsent) {
+    return FulizaRepaymentsCompanion(
+      id: Value(id),
+      confirmationCode: Value(confirmationCode),
+      amount: Value(amount),
+      outstandingAfter: Value(outstandingAfter),
+      availableLimit: availableLimit == null && nullToAbsent
+          ? const Value.absent()
+          : Value(availableLimit),
+      timestamp: Value(timestamp),
+      rawMessage: Value(rawMessage),
+    );
+  }
+
+  factory FulizaRepayment.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return FulizaRepayment(
+      id: serializer.fromJson<int>(json['id']),
+      confirmationCode: serializer.fromJson<String>(json['confirmationCode']),
+      amount: serializer.fromJson<double>(json['amount']),
+      outstandingAfter: serializer.fromJson<double>(json['outstandingAfter']),
+      availableLimit: serializer.fromJson<double?>(json['availableLimit']),
+      timestamp: serializer.fromJson<DateTime>(json['timestamp']),
+      rawMessage: serializer.fromJson<String>(json['rawMessage']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'confirmationCode': serializer.toJson<String>(confirmationCode),
+      'amount': serializer.toJson<double>(amount),
+      'outstandingAfter': serializer.toJson<double>(outstandingAfter),
+      'availableLimit': serializer.toJson<double?>(availableLimit),
+      'timestamp': serializer.toJson<DateTime>(timestamp),
+      'rawMessage': serializer.toJson<String>(rawMessage),
+    };
+  }
+
+  FulizaRepayment copyWith({
+    int? id,
+    String? confirmationCode,
+    double? amount,
+    double? outstandingAfter,
+    Value<double?> availableLimit = const Value.absent(),
+    DateTime? timestamp,
+    String? rawMessage,
+  }) => FulizaRepayment(
+    id: id ?? this.id,
+    confirmationCode: confirmationCode ?? this.confirmationCode,
+    amount: amount ?? this.amount,
+    outstandingAfter: outstandingAfter ?? this.outstandingAfter,
+    availableLimit: availableLimit.present
+        ? availableLimit.value
+        : this.availableLimit,
+    timestamp: timestamp ?? this.timestamp,
+    rawMessage: rawMessage ?? this.rawMessage,
+  );
+  FulizaRepayment copyWithCompanion(FulizaRepaymentsCompanion data) {
+    return FulizaRepayment(
+      id: data.id.present ? data.id.value : this.id,
+      confirmationCode: data.confirmationCode.present
+          ? data.confirmationCode.value
+          : this.confirmationCode,
+      amount: data.amount.present ? data.amount.value : this.amount,
+      outstandingAfter: data.outstandingAfter.present
+          ? data.outstandingAfter.value
+          : this.outstandingAfter,
+      availableLimit: data.availableLimit.present
+          ? data.availableLimit.value
+          : this.availableLimit,
+      timestamp: data.timestamp.present ? data.timestamp.value : this.timestamp,
+      rawMessage: data.rawMessage.present
+          ? data.rawMessage.value
+          : this.rawMessage,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FulizaRepayment(')
+          ..write('id: $id, ')
+          ..write('confirmationCode: $confirmationCode, ')
+          ..write('amount: $amount, ')
+          ..write('outstandingAfter: $outstandingAfter, ')
+          ..write('availableLimit: $availableLimit, ')
+          ..write('timestamp: $timestamp, ')
+          ..write('rawMessage: $rawMessage')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    confirmationCode,
+    amount,
+    outstandingAfter,
+    availableLimit,
+    timestamp,
+    rawMessage,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is FulizaRepayment &&
+          other.id == this.id &&
+          other.confirmationCode == this.confirmationCode &&
+          other.amount == this.amount &&
+          other.outstandingAfter == this.outstandingAfter &&
+          other.availableLimit == this.availableLimit &&
+          other.timestamp == this.timestamp &&
+          other.rawMessage == this.rawMessage);
+}
+
+class FulizaRepaymentsCompanion extends UpdateCompanion<FulizaRepayment> {
+  final Value<int> id;
+  final Value<String> confirmationCode;
+  final Value<double> amount;
+  final Value<double> outstandingAfter;
+  final Value<double?> availableLimit;
+  final Value<DateTime> timestamp;
+  final Value<String> rawMessage;
+  const FulizaRepaymentsCompanion({
+    this.id = const Value.absent(),
+    this.confirmationCode = const Value.absent(),
+    this.amount = const Value.absent(),
+    this.outstandingAfter = const Value.absent(),
+    this.availableLimit = const Value.absent(),
+    this.timestamp = const Value.absent(),
+    this.rawMessage = const Value.absent(),
+  });
+  FulizaRepaymentsCompanion.insert({
+    this.id = const Value.absent(),
+    required String confirmationCode,
+    required double amount,
+    required double outstandingAfter,
+    this.availableLimit = const Value.absent(),
+    required DateTime timestamp,
+    required String rawMessage,
+  }) : confirmationCode = Value(confirmationCode),
+       amount = Value(amount),
+       outstandingAfter = Value(outstandingAfter),
+       timestamp = Value(timestamp),
+       rawMessage = Value(rawMessage);
+  static Insertable<FulizaRepayment> custom({
+    Expression<int>? id,
+    Expression<String>? confirmationCode,
+    Expression<double>? amount,
+    Expression<double>? outstandingAfter,
+    Expression<double>? availableLimit,
+    Expression<DateTime>? timestamp,
+    Expression<String>? rawMessage,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (confirmationCode != null) 'confirmation_code': confirmationCode,
+      if (amount != null) 'amount': amount,
+      if (outstandingAfter != null) 'outstanding_after': outstandingAfter,
+      if (availableLimit != null) 'available_limit': availableLimit,
+      if (timestamp != null) 'timestamp': timestamp,
+      if (rawMessage != null) 'raw_message': rawMessage,
+    });
+  }
+
+  FulizaRepaymentsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? confirmationCode,
+    Value<double>? amount,
+    Value<double>? outstandingAfter,
+    Value<double?>? availableLimit,
+    Value<DateTime>? timestamp,
+    Value<String>? rawMessage,
+  }) {
+    return FulizaRepaymentsCompanion(
+      id: id ?? this.id,
+      confirmationCode: confirmationCode ?? this.confirmationCode,
+      amount: amount ?? this.amount,
+      outstandingAfter: outstandingAfter ?? this.outstandingAfter,
+      availableLimit: availableLimit ?? this.availableLimit,
+      timestamp: timestamp ?? this.timestamp,
+      rawMessage: rawMessage ?? this.rawMessage,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (confirmationCode.present) {
+      map['confirmation_code'] = Variable<String>(confirmationCode.value);
+    }
+    if (amount.present) {
+      map['amount'] = Variable<double>(amount.value);
+    }
+    if (outstandingAfter.present) {
+      map['outstanding_after'] = Variable<double>(outstandingAfter.value);
+    }
+    if (availableLimit.present) {
+      map['available_limit'] = Variable<double>(availableLimit.value);
+    }
+    if (timestamp.present) {
+      map['timestamp'] = Variable<DateTime>(timestamp.value);
+    }
+    if (rawMessage.present) {
+      map['raw_message'] = Variable<String>(rawMessage.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FulizaRepaymentsCompanion(')
+          ..write('id: $id, ')
+          ..write('confirmationCode: $confirmationCode, ')
+          ..write('amount: $amount, ')
+          ..write('outstandingAfter: $outstandingAfter, ')
+          ..write('availableLimit: $availableLimit, ')
+          ..write('timestamp: $timestamp, ')
+          ..write('rawMessage: $rawMessage')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2358,6 +2846,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $CategoriesTable categories = $CategoriesTable(this);
   late final $BudgetsTable budgets = $BudgetsTable(this);
   late final $LoansTable loans = $LoansTable(this);
+  late final $FulizaRepaymentsTable fulizaRepayments = $FulizaRepaymentsTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2368,6 +2859,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     categories,
     budgets,
     loans,
+    fulizaRepayments,
   ];
 }
 
@@ -3762,6 +4254,252 @@ typedef $$LoansTableProcessedTableManager =
       Loan,
       PrefetchHooks Function()
     >;
+typedef $$FulizaRepaymentsTableCreateCompanionBuilder =
+    FulizaRepaymentsCompanion Function({
+      Value<int> id,
+      required String confirmationCode,
+      required double amount,
+      required double outstandingAfter,
+      Value<double?> availableLimit,
+      required DateTime timestamp,
+      required String rawMessage,
+    });
+typedef $$FulizaRepaymentsTableUpdateCompanionBuilder =
+    FulizaRepaymentsCompanion Function({
+      Value<int> id,
+      Value<String> confirmationCode,
+      Value<double> amount,
+      Value<double> outstandingAfter,
+      Value<double?> availableLimit,
+      Value<DateTime> timestamp,
+      Value<String> rawMessage,
+    });
+
+class $$FulizaRepaymentsTableFilterComposer
+    extends Composer<_$AppDatabase, $FulizaRepaymentsTable> {
+  $$FulizaRepaymentsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get confirmationCode => $composableBuilder(
+    column: $table.confirmationCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get outstandingAfter => $composableBuilder(
+    column: $table.outstandingAfter,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get availableLimit => $composableBuilder(
+    column: $table.availableLimit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get timestamp => $composableBuilder(
+    column: $table.timestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get rawMessage => $composableBuilder(
+    column: $table.rawMessage,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$FulizaRepaymentsTableOrderingComposer
+    extends Composer<_$AppDatabase, $FulizaRepaymentsTable> {
+  $$FulizaRepaymentsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get confirmationCode => $composableBuilder(
+    column: $table.confirmationCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get outstandingAfter => $composableBuilder(
+    column: $table.outstandingAfter,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get availableLimit => $composableBuilder(
+    column: $table.availableLimit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get timestamp => $composableBuilder(
+    column: $table.timestamp,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get rawMessage => $composableBuilder(
+    column: $table.rawMessage,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FulizaRepaymentsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FulizaRepaymentsTable> {
+  $$FulizaRepaymentsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get confirmationCode => $composableBuilder(
+    column: $table.confirmationCode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get amount =>
+      $composableBuilder(column: $table.amount, builder: (column) => column);
+
+  GeneratedColumn<double> get outstandingAfter => $composableBuilder(
+    column: $table.outstandingAfter,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get availableLimit => $composableBuilder(
+    column: $table.availableLimit,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get timestamp =>
+      $composableBuilder(column: $table.timestamp, builder: (column) => column);
+
+  GeneratedColumn<String> get rawMessage => $composableBuilder(
+    column: $table.rawMessage,
+    builder: (column) => column,
+  );
+}
+
+class $$FulizaRepaymentsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FulizaRepaymentsTable,
+          FulizaRepayment,
+          $$FulizaRepaymentsTableFilterComposer,
+          $$FulizaRepaymentsTableOrderingComposer,
+          $$FulizaRepaymentsTableAnnotationComposer,
+          $$FulizaRepaymentsTableCreateCompanionBuilder,
+          $$FulizaRepaymentsTableUpdateCompanionBuilder,
+          (
+            FulizaRepayment,
+            BaseReferences<
+              _$AppDatabase,
+              $FulizaRepaymentsTable,
+              FulizaRepayment
+            >,
+          ),
+          FulizaRepayment,
+          PrefetchHooks Function()
+        > {
+  $$FulizaRepaymentsTableTableManager(
+    _$AppDatabase db,
+    $FulizaRepaymentsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FulizaRepaymentsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FulizaRepaymentsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FulizaRepaymentsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> confirmationCode = const Value.absent(),
+                Value<double> amount = const Value.absent(),
+                Value<double> outstandingAfter = const Value.absent(),
+                Value<double?> availableLimit = const Value.absent(),
+                Value<DateTime> timestamp = const Value.absent(),
+                Value<String> rawMessage = const Value.absent(),
+              }) => FulizaRepaymentsCompanion(
+                id: id,
+                confirmationCode: confirmationCode,
+                amount: amount,
+                outstandingAfter: outstandingAfter,
+                availableLimit: availableLimit,
+                timestamp: timestamp,
+                rawMessage: rawMessage,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String confirmationCode,
+                required double amount,
+                required double outstandingAfter,
+                Value<double?> availableLimit = const Value.absent(),
+                required DateTime timestamp,
+                required String rawMessage,
+              }) => FulizaRepaymentsCompanion.insert(
+                id: id,
+                confirmationCode: confirmationCode,
+                amount: amount,
+                outstandingAfter: outstandingAfter,
+                availableLimit: availableLimit,
+                timestamp: timestamp,
+                rawMessage: rawMessage,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$FulizaRepaymentsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FulizaRepaymentsTable,
+      FulizaRepayment,
+      $$FulizaRepaymentsTableFilterComposer,
+      $$FulizaRepaymentsTableOrderingComposer,
+      $$FulizaRepaymentsTableAnnotationComposer,
+      $$FulizaRepaymentsTableCreateCompanionBuilder,
+      $$FulizaRepaymentsTableUpdateCompanionBuilder,
+      (
+        FulizaRepayment,
+        BaseReferences<_$AppDatabase, $FulizaRepaymentsTable, FulizaRepayment>,
+      ),
+      FulizaRepayment,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3776,4 +4514,6 @@ class $AppDatabaseManager {
       $$BudgetsTableTableManager(_db, _db.budgets);
   $$LoansTableTableManager get loans =>
       $$LoansTableTableManager(_db, _db.loans);
+  $$FulizaRepaymentsTableTableManager get fulizaRepayments =>
+      $$FulizaRepaymentsTableTableManager(_db, _db.fulizaRepayments);
 }

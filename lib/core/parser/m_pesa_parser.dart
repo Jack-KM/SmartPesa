@@ -225,6 +225,7 @@ class MPesaParser {
           tillNumber: _extractTillNumber(normalised, lower, type),
           fulizaAmount: _extractDouble(normalised, _fulizaAmountRe),
           fulizaOutstanding: _extractDouble(normalised, _fulizaOutstandingRe),
+          fulizaLimit: _extractDouble(normalised, _fulizaLimitRe),
           dailyLimitRemaining: _extractDouble(normalised, _dailyLimitRe),
           mshwariBalance: null,
           kcbMpesaBalance: null,

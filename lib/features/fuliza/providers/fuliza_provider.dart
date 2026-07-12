@@ -43,6 +43,34 @@ final allFulizaTransactionsProvider = FutureProvider<List<Transaction>>((
     ..sort((a, b) => a.timestamp.compareTo(b.timestamp)); // oldest first
 });
 
+/// Fuliza repayments recorded in the dedicated table for the selected month.
+final fulizaRepaymentsProvider = FutureProvider<List<FulizaRepayment>>((
+  ref,
+) async {
+  final month = ref.watch(fulizaMonthProvider);
+  final database = ref.watch(databaseProvider);
+
+  final startDate = DateTime(month.year, month.month, 1);
+  final endDate = DateTime(month.year, month.month + 1);
+
+  final repayments = await database.getFulizaRepaymentsForPeriod(
+    startDate,
+    endDate,
+  );
+  return repayments
+    ..sort((a, b) => b.timestamp.compareTo(a.timestamp)); // newest first
+});
+
+/// All Fuliza repayments across ALL time (for debt calculation).
+final allFulizaRepaymentsProvider = FutureProvider<List<FulizaRepayment>>((
+  ref,
+) async {
+  final database = ref.watch(databaseProvider);
+  final repayments = await database.getAllFulizaRepayments();
+  return repayments
+    ..sort((a, b) => a.timestamp.compareTo(b.timestamp)); // oldest first
+});
+
 // ── Calculated Metrics ────────────────────────────────────────
 
 /// Summary statistics for Fuliza in the selected month.
@@ -79,6 +107,8 @@ class FulizaSummary {
 final fulizaSummaryProvider = FutureProvider<FulizaSummary>((ref) async {
   final monthTransactions = await ref.watch(fulizaTransactionsProvider.future);
   final allTransactions = await ref.watch(allFulizaTransactionsProvider.future);
+  final monthRepayments = await ref.watch(fulizaRepaymentsProvider.future);
+  final allRepayments = await ref.watch(allFulizaRepaymentsProvider.future);
 
   double totalBorrowed = 0;
   double totalAccessFees = 0;
@@ -106,13 +136,29 @@ final fulizaSummaryProvider = FutureProvider<FulizaSummary>((ref) async {
     }
   }
 
-  // Current outstanding from the most recent Fuliza transaction (all time)
+  // Add repayments stored in the dedicated FulizaRepayments table.
+  for (final r in monthRepayments) {
+    totalRepaid += r.amount;
+  }
+
+  // Current outstanding from the most recent Fuliza event (all time).
   double? currentOutstanding;
+  DateTime? latestTs;
   if (allTransactions.isNotEmpty) {
     // Sort by timestamp descending to get the most recent
     final sorted = List<Transaction>.from(allTransactions)
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    currentOutstanding = _extractFulizaOutstanding(sorted.first.note ?? '');
+    final outstanding = _extractFulizaOutstanding(sorted.first.note ?? '');
+    if (outstanding != null) {
+      currentOutstanding = outstanding;
+      latestTs = sorted.first.timestamp;
+    }
+  }
+  for (final r in allRepayments) {
+    if (latestTs == null || r.timestamp.isAfter(latestTs)) {
+      currentOutstanding = r.outstandingAfter;
+      latestTs = r.timestamp;
+    }
   }
 
   // Calculate total charges:
@@ -141,6 +187,11 @@ final fulizaSummaryProvider = FutureProvider<FulizaSummary>((ref) async {
       } else {
         allTimeBorrowed += amount > 0 ? amount : tx.amount;
       }
+    }
+
+    // Add table-based repayments (all time) to the repaid total.
+    for (final r in allRepayments) {
+      allTimeRepaid += r.amount;
     }
 
     // Calculated charges = outstanding - (borrowed - repaid)

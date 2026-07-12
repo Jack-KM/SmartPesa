@@ -4,10 +4,13 @@ import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:smartpesa/data/db/tables.dart';
+import 'package:smartpesa/data/db/fuliza_repayments_table.dart';
 
 part 'database.g.dart';
 
-@DriftDatabase(tables: [Accounts, Transactions, Categories, Budgets, Loans])
+@DriftDatabase(
+  tables: [Accounts, Transactions, Categories, Budgets, Loans, FulizaRepayments],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
@@ -15,7 +18,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTestingInternal(super.e);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration {
@@ -77,6 +80,11 @@ class AppDatabase extends _$AppDatabase {
               ),
             );
           }
+        }
+        if (from < 6) {
+          // Add FulizaRepayments table so Fuliza loan repayments are tracked
+          // separately from regular transactions (prevents double-entry).
+          await m.createTable(fulizaRepayments);
         }
       },
       beforeOpen: (details) async {
@@ -399,6 +407,32 @@ class AppDatabase extends _$AppDatabase {
     );
 
     return transactionsWithFees.fold<double>(0.0, (sum, t) => sum + t.fee);
+  }
+
+  // Fuliza repayments (tracked separately from transactions)
+  Future<int> insertFulizaRepayment(FulizaRepaymentsCompanion repayment) {
+    return into(fulizaRepayments).insert(repayment);
+  }
+
+  Future<List<FulizaRepayment>> getAllFulizaRepayments() {
+    return select(fulizaRepayments).get();
+  }
+
+  Future<List<FulizaRepayment>> getFulizaRepaymentsForPeriod(
+    DateTime start,
+    DateTime end,
+  ) {
+    return (select(fulizaRepayments)
+          ..where((r) => r.timestamp.isBiggerOrEqualValue(start))
+          ..where((r) => r.timestamp.isSmallerOrEqualValue(end)))
+        .get();
+  }
+
+  Future<FulizaRepayment?> getLatestFulizaRepayment() {
+    return (select(fulizaRepayments)
+          ..orderBy([(r) => OrderingTerm.desc(r.timestamp)])
+          ..limit(1))
+        .getSingleOrNull();
   }
 }
 

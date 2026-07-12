@@ -134,8 +134,16 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       // already exists, update it with Fuliza info instead of creating
       // a duplicate.
       if (isFuliza && parsed.confirmationCode != null) {
-        final handled = await _handleFulizaUpdate(parsed);
-        if (handled) return; // Fuliza was applied to existing transaction
+        if (parsed.type == TransactionType.fulizaRepayment ||
+            parsed.type == TransactionType.fulizaManualRepayment) {
+          // Repayments are recorded in the dedicated FulizaRepayments table
+          // (not as transactions) to avoid double-entry.
+          final handled = await _handleFulizaRepayment(parsed);
+          if (handled) return;
+        } else {
+          final handled = await _handleFulizaUpdate(parsed);
+          if (handled) return; // Fuliza was applied to existing transaction
+        }
       }
 
       // ── Duplicate detection for non-Fuliza messages ──
@@ -282,9 +290,34 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         existing.copyWith(note: drift.Value(updatedNote)),
       );
 
+      // Create a separate transaction for the Fuliza access fee so it is
+      // tracked as a real expense (it is no longer just a note tag).
+      if (parsed.fee > 0) {
+        final categories = await database.getAllCategories();
+        final accessFeeCategory = _findCategoryByName(categories, 'Fuliza Access Fee');
+        final accounts = await database.getAllAccounts();
+        final mpesaAccount = accounts.firstWhere(
+          (a) => a.type == 'mpesa',
+          orElse: () => accounts.first,
+        );
+        if (accessFeeCategory != null) {
+          await database.insertTransaction(
+            TransactionsCompanion.insert(
+              amount: parsed.fee,
+              fee: 0.0,
+              category: accessFeeCategory.name,
+              type: 'expense',
+              timestamp: parsed.timestamp,
+              accountId: mpesaAccount.id,
+              note: drift.Value('Fuliza access fee for $refCode'),
+            ),
+          );
+        }
+      }
+
       if (mounted) {
         _showSnackBar(
-          'Fuliza access fee (Ksh ${parsed.fee.toStringAsFixed(2)}) added to existing transaction',
+          'Fuliza info added + access fee recorded (Ksh ${parsed.fee.toStringAsFixed(2)})',
           color: AppColors.success,
         );
         Navigator.of(context).pop();
@@ -293,6 +326,63 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     } catch (e) {
       return false; // Fall through to normal form filling
     }
+  }
+
+  /// Handle a Fuliza repayment message by storing it in the dedicated
+  /// [FulizaRepayments] table. It is a loan repayment, not a normal
+  /// transaction/expense, so it must not be recorded as a transaction.
+  ///
+  /// Returns `true` if the repayment was recorded (or already exists) so the
+  /// caller does not open the add-transaction form.
+  Future<bool> _handleFulizaRepayment(ParsedTransaction parsed) async {
+    final refCode = parsed.confirmationCode!;
+
+    try {
+      final database = ref.read(databaseProvider);
+
+      // Avoid double-recording the same confirmation code.
+      final existingRepayments = await database.getAllFulizaRepayments();
+      if (existingRepayments.any((r) => r.confirmationCode == refCode)) {
+        if (mounted) {
+          _showSnackBar(
+            'Fuliza repayment already recorded',
+            color: AppColors.warning,
+          );
+          Navigator.of(context).pop();
+        }
+        return true;
+      }
+
+      await database.insertFulizaRepayment(
+        FulizaRepaymentsCompanion.insert(
+          confirmationCode: refCode,
+          amount: parsed.amount,
+          outstandingAfter: parsed.fulizaOutstanding ?? 0.0,
+          availableLimit: drift.Value(parsed.fulizaLimit),
+          timestamp: parsed.timestamp,
+          rawMessage: parsed.rawMessage,
+        ),
+      );
+
+      if (mounted) {
+        _showSnackBar(
+          'Fuliza repayment recorded (Ksh ${parsed.amount.toStringAsFixed(2)})',
+          color: AppColors.success,
+        );
+        Navigator.of(context).pop();
+      }
+      return true;
+    } catch (e) {
+      return false; // Fall through to normal form filling
+    }
+  }
+
+  /// Find a category by its exact name, or null if not present.
+  Category? _findCategoryByName(List<Category> categories, String name) {
+    for (final c in categories) {
+      if (c.name == name) return c;
+    }
+    return null;
   }
 
   /// Check if a transaction with this confirmation code already exists.

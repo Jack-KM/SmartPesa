@@ -14,6 +14,7 @@ class FulizaScreen extends ConsumerWidget {
     final selectedMonth = ref.watch(fulizaMonthProvider);
     final summaryAsync = ref.watch(fulizaSummaryProvider);
     final transactionsAsync = ref.watch(fulizaTransactionsProvider);
+    final repaymentsAsync = ref.watch(fulizaRepaymentsProvider);
 
     final currencyFmt = NumberFormat.currency(symbol: 'KES ', decimalDigits: 2);
     final dateFmt = DateFormat('EEE, dd MMM • HH:mm');
@@ -88,6 +89,36 @@ class FulizaScreen extends ConsumerWidget {
                     padding: const EdgeInsets.all(16),
                     child: Text('Error: $e'),
                   ),
+                ),
+
+                // ── Repayments section ──
+                repaymentsAsync.when(
+                  data: (repayments) {
+                    if (repayments.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                          child: Text(
+                            'REPAYMENTS',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.2,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        ...repayments.map(
+                          (r) => _buildRepaymentCard(
+                            r, theme, currencyFmt, dateFmt,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
                 ),
               ],
             ),
@@ -576,6 +607,76 @@ class FulizaScreen extends ConsumerWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ──────────────────────────────────────────────────
+  // REPAYMENT CARD
+  // ──────────────────────────────────────────────────
+
+  Widget _buildRepaymentCard(
+    FulizaRepayment repayment, ThemeData theme, NumberFormat fmt, DateFormat dateFmt,
+  ) {
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: AppColors.success.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(
+                Icons.arrow_upward_rounded,
+                size: 18,
+                color: AppColors.success,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Fuliza Repayment',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    dateFmt.format(repayment.timestamp),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  fmt.format(repayment.amount),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.success,
+                  ),
+                ),
+                if (repayment.outstandingAfter >= 0)
+                  Text(
+                    'Outstanding ${fmt.format(repayment.outstandingAfter)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       ),

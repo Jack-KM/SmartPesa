@@ -49,6 +49,9 @@ class ParsedTransaction {
   /// Outstanding Fuliza balance after this transaction
   final double? fulizaOutstanding;
 
+  /// Available Fuliza limit after this transaction
+  final double? fulizaLimit;
+
   /// Daily transaction limit remaining (from "Amount you can transact" messages)
   final double? dailyLimitRemaining;
 
@@ -104,6 +107,7 @@ class ParsedTransaction {
     this.tillNumber,
     this.fulizaAmount,
     this.fulizaOutstanding,
+    this.fulizaLimit,
     this.dailyLimitRemaining,
     this.mshwariBalance,
     this.kcbMpesaBalance,
@@ -141,9 +145,10 @@ class ParsedTransaction {
       timestamp: timestamp ?? this.timestamp,
       accountNumber: accountNumber ?? this.accountNumber,
       tillNumber: tillNumber ?? this.tillNumber,
-      fulizaAmount: fulizaAmount ?? this.fulizaAmount,
-      fulizaOutstanding: fulizaOutstanding ?? this.fulizaOutstanding,
-      dailyLimitRemaining: dailyLimitRemaining ?? this.dailyLimitRemaining,
+       fulizaAmount: fulizaAmount ?? this.fulizaAmount,
+       fulizaOutstanding: fulizaOutstanding ?? this.fulizaOutstanding,
+       fulizaLimit: fulizaLimit ?? this.fulizaLimit,
+       dailyLimitRemaining: dailyLimitRemaining ?? this.dailyLimitRemaining,
       mshwariBalance: mshwariBalance ?? this.mshwariBalance,
       kcbMpesaBalance: kcbMpesaBalance ?? this.kcbMpesaBalance,
       rawMessage: rawMessage ?? this.rawMessage,
@@ -173,6 +178,7 @@ class ParsedTransaction {
       'tillNumber': tillNumber,
       'fulizaAmount': fulizaAmount,
       'fulizaOutstanding': fulizaOutstanding,
+      'fulizaLimit': fulizaLimit,
       'dailyLimitRemaining': dailyLimitRemaining,
       'mshwariBalance': mshwariBalance,
       'kcbMpesaBalance': kcbMpesaBalance,
