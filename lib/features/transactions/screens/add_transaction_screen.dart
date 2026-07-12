@@ -872,10 +872,12 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                 decimal: true,
               ),
               validator: (value) {
-                if (value == null || value.isEmpty)
+                if (value == null || value.isEmpty) {
                   return 'Please enter an amount';
-                if (double.tryParse(value) == null)
+                }
+                if (double.tryParse(value) == null) {
                   return 'Please enter a valid number';
+                }
                 return null;
               },
             ),

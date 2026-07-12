@@ -133,3 +133,118 @@ IconData getCategoryIcon(String iconName) {
 
   return iconMap[iconName] ?? Icons.more_horiz;
 }
+
+/// All icon names available in the icon picker, grouped loosely by area.
+const List<String> availableCategoryIcons = [
+  // Food & Dining
+  'restaurant',
+  'fastfood',
+  'local_cafe',
+  'local_pizza',
+  'local_dining',
+  'bakery_dining',
+  'ramen_dining',
+  // Shopping
+  'shopping_cart',
+  'shopping_bag',
+  'storefront',
+  'local_grocery_store',
+  'local_mall',
+  'store',
+  // Transport
+  'directions_bus',
+  'directions_car',
+  'local_taxi',
+  'train',
+  'flight',
+  'directions_subway',
+  'directions_bike',
+  'directions_walk',
+  'two_wheeler',
+  'local_gas_station',
+  // Entertainment
+  'movie',
+  'sports_esports',
+  'music_note',
+  'theater_comedy',
+  'sports_soccer',
+  'sports_basketball',
+  'celebration',
+  'nightlife',
+  // Bills & Utilities
+  'receipt_long',
+  'bolt',
+  'water_drop',
+  'phone',
+  'wifi',
+  'router',
+  'light',
+  'sunny',
+  // Healthcare
+  'local_hospital',
+  'medication',
+  'health_and_safety',
+  'medical_services',
+  'vaccines',
+  'healing',
+  // Education
+  'school',
+  'book',
+  'laptop',
+  'menu_book',
+  'library_books',
+  // Personal Care
+  'face',
+  'spa',
+  'self_improvement',
+  'fitness_center',
+  'cut',
+  // Finance
+  'payments',
+  'attach_money',
+  'account_balance',
+  'account_balance_wallet',
+  'credit_card',
+  'savings',
+  'currency_exchange',
+  // Business & Work
+  'business',
+  'work',
+  'business_center',
+  'apartment',
+  'corporate_fare',
+  // Gifts & Events
+  'card_giftcard',
+  'cake',
+  'redeem',
+  // Home & Family
+  'home',
+  'family_restroom',
+  'child_care',
+  'pets',
+  // Technology
+  'computer',
+  'smartphone',
+  'tablet',
+  'headphones',
+  'camera',
+  'videogame_asset',
+  // Loans & Investments
+  'handshake',
+  'trending_up',
+  'trending_down',
+  'show_chart',
+  'arrow_upward',
+  'arrow_downward',
+  // Miscellaneous
+  'more_horiz',
+  'category',
+  'star',
+  'favorite',
+  'local_laundry_service',
+  'dry_cleaning',
+  'local_shipping',
+  'local_offer',
+  'construction',
+  'cleaning_services',
+];

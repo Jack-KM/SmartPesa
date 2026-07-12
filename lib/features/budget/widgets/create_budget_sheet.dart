@@ -1,11 +1,12 @@
+import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:smartpesa/core/constants/app_colors.dart';
+import 'package:smartpesa/core/utils/category_icons.dart';
 import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/budget/providers/budget_provider.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
-import 'package:smartpesa/core/utils/category_icons.dart';
 
 class CreateBudgetSheet extends ConsumerStatefulWidget {
   final String? prefillCategory;
@@ -26,29 +27,56 @@ class CreateBudgetSheet extends ConsumerStatefulWidget {
 }
 
 class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
-  Category? _selectedCategory;
+  Set<String> _selectedCategoryNames = {};
+  String? _budgetIcon;
   Budget? _existingBudget;
   bool _didPrefill = false;
+  final _nameController = TextEditingController();
   final _amountController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
   @override
   void dispose() {
+    _nameController.dispose();
     _amountController.dispose();
     super.dispose();
   }
 
-  void _onCategorySelected(Category category, {Budget? existingBudget}) {
+  void _onCategoryToggled(Category category) {
     setState(() {
-      _selectedCategory = category;
-      _existingBudget = existingBudget;
-      _amountController.clear();
+      if (_selectedCategoryNames.contains(category.name)) {
+        _selectedCategoryNames.remove(category.name);
+      } else {
+        _selectedCategoryNames.add(category.name);
+        _budgetIcon ??= category.icon;
+      }
     });
   }
 
   void _maybeApplyPrefill(List<Category> categories, List<Budget> budgets) {
-    if (_didPrefill || widget.prefillCategory == null) return;
+    if (_didPrefill) return;
     _didPrefill = true;
+
+    // Editing an existing budget
+    if (widget.existingBudget != null) {
+      final budget = widget.existingBudget!;
+      _existingBudget = budget;
+      final matched =
+          categories.where((c) => budget.categoryList.contains(c.name)).toList();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          _selectedCategoryNames = matched.map((c) => c.name).toSet();
+          _budgetIcon = budget.icon;
+          _nameController.text = budget.name ?? '';
+          _amountController.text = budget.monthlyLimit.toStringAsFixed(0);
+        });
+      });
+      return;
+    }
+
+    // Creating from a suggested category
+    if (widget.prefillCategory == null) return;
 
     final matchedCategory = categories.cast<Category?>().firstWhere(
           (c) => c?.name == widget.prefillCategory,
@@ -63,20 +91,23 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
         );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _onCategorySelected(matchedCategory, existingBudget: matchedBudget);
-      if (widget.prefillAmount != null && mounted) {
-        setState(() {
+      if (!mounted) return;
+      setState(() {
+        _selectedCategoryNames = {matchedCategory.name};
+        _budgetIcon ??= matchedCategory.icon;
+        _existingBudget = matchedBudget;
+        if (widget.prefillAmount != null) {
           _amountController.text = widget.prefillAmount!.toStringAsFixed(0);
-        });
-      }
+        }
+      });
     });
   }
 
   Future<void> _saveBudget() async {
     if (!_formKey.currentState!.validate()) return;
 
-    if (_selectedCategory == null) {
-      _showSnackBar('Please select a category');
+    if (_selectedCategoryNames.isEmpty) {
+      _showSnackBar('Please select at least one category');
       return;
     }
 
@@ -86,17 +117,29 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
       return;
     }
 
+    final name = _nameController.text.trim().isNotEmpty
+        ? _nameController.text.trim()
+        : _selectedCategoryNames.join(' + ');
+
     final database = ref.read(databaseProvider);
 
     if (_existingBudget != null) {
       await database.updateBudget(
-        _existingBudget!.copyWith(monthlyLimit: amount),
+        _existingBudget!.copyWith(
+          name: Value(name),
+          icon: Value(_budgetIcon),
+          categories: Value(_selectedCategoryNames.join(',')),
+          monthlyLimit: amount,
+        ),
       );
     } else {
       await database.insertBudget(
         BudgetsCompanion.insert(
-          category: _selectedCategory!.name,
+          category: _selectedCategoryNames.first,
           monthlyLimit: amount,
+          name: Value(name),
+          icon: Value(_budgetIcon),
+          categories: Value(_selectedCategoryNames.join(',')),
         ),
       );
     }
@@ -105,8 +148,8 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
       Navigator.of(context).pop();
       _showSnackBar(
         _existingBudget != null
-            ? 'Budget updated for ${_selectedCategory!.name}'
-            : 'Budget created for ${_selectedCategory!.name}',
+            ? 'Budget "$name" updated'
+            : 'Budget "$name" created',
         color: AppColors.success,
       );
     }
@@ -131,9 +174,9 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
     final currencyFormat = NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
 
     return DraggableScrollableSheet(
-      initialChildSize: 0.75,
+      initialChildSize: 0.85,
       minChildSize: 0.5,
-      maxChildSize: 0.9,
+      maxChildSize: 0.95,
       expand: false,
       builder: (context, scrollController) {
         return Container(
@@ -198,8 +241,15 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                     controller: scrollController,
                     padding: const EdgeInsets.all(24),
                     children: [
-                      // Step 1: Select category
-                      _buildSectionHeader(theme, 'Select Category'),
+                      // Step 1: Select categories (multi-select)
+                      _buildSectionHeader(theme, 'Select Categories'),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Choose one or more categories to group in this budget',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                       const SizedBox(height: 12),
 
                       categoriesAsync.when(
@@ -207,11 +257,7 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                           return budgetsAsync.when(
                             data: (budgets) {
                               _maybeApplyPrefill(categories, budgets);
-                              return _buildCategoryChips(
-                                theme,
-                                categories,
-                                budgets,
-                              );
+                              return _buildCategoryChips(theme, categories);
                             },
                             loading: () => const Center(
                               child: Padding(
@@ -219,7 +265,7 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                                 child: CircularProgressIndicator(),
                               ),
                             ),
-                            error: (_, __) => const Text('Error loading budgets'),
+                            error: (_, _) => const Text('Error loading budgets'),
                           );
                         },
                         loading: () => const Center(
@@ -228,21 +274,41 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
                             child: CircularProgressIndicator(),
                           ),
                         ),
-                        error: (_, __) => const Text('Error loading categories'),
+                        error: (_, _) => const Text('Error loading categories'),
                       ),
 
-                      if (_selectedCategory != null) ...[
-                        const SizedBox(height: 32),
+                      if (_selectedCategoryNames.isNotEmpty) ...[
+                        const SizedBox(height: 24),
 
-                        // Step 2: Set amount
+                        // Step 2: Budget name
+                        _buildSectionHeader(theme, 'Budget Name'),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _nameController,
+                          decoration: InputDecoration(
+                            labelText: 'Name (optional)',
+                            hintText: _selectedCategoryNames.join(' + '),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            helperText: 'Leave empty to use the category names',
+                          ),
+                        ),
+
+                        const SizedBox(height: 24),
+
+                        // Step 3: Icon picker
+                        _buildSectionHeader(theme, 'Icon'),
+                        const SizedBox(height: 12),
+                        _buildIconPicker(theme),
+
+                        const SizedBox(height: 24),
+
+                        // Step 4: Monthly limit
                         _buildSectionHeader(theme, 'Monthly Limit'),
                         const SizedBox(height: 12),
-
-                        // Suggested amount
                         _buildSuggestedAmount(theme, currencyFormat),
                         const SizedBox(height: 16),
-
-                        // Amount input
                         TextFormField(
                           controller: _amountController,
                           decoration: InputDecoration(
@@ -274,7 +340,7 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
               ),
 
               // Save button
-              if (_selectedCategory != null)
+              if (_selectedCategoryNames.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.all(24),
                   child: FilledButton(
@@ -307,41 +373,19 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
     );
   }
 
-  Widget _buildCategoryChips(
-    ThemeData theme,
-    List<Category> categories,
-    List<Budget> budgets,
-  ) {
-    final existingCategories = budgets.map((b) => b.category).toSet();
-
-    final availableCategories = categories.where((c) {
-      final hasBudget = existingCategories.contains(c.name);
-      final isPrefillTarget = c.name == widget.prefillCategory;
-      return !hasBudget || isPrefillTarget;
-    }).toList();
-
-    if (availableCategories.isEmpty) {
+  Widget _buildCategoryChips(ThemeData theme, List<Category> categories) {
+    if (categories.isEmpty) {
       return Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Column(
-          children: [
-            Icon(
-              Icons.check_circle_outline_rounded,
-              size: 40,
-              color: AppColors.success.withValues(alpha: 0.5),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'All expense categories have budgets',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
+        child: Text(
+          'No expense categories available',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
         ),
       );
     }
@@ -349,14 +393,8 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
-      children: availableCategories.map((category) {
-        final isSelected = _selectedCategory?.id == category.id;
-        final matchedBudget = budgets
-            .cast<Budget?>()
-            .firstWhere(
-              (b) => b?.category == category.name,
-              orElse: () => null,
-            );
+      children: categories.map((category) {
+        final isSelected = _selectedCategoryNames.contains(category.name);
 
         return FilterChip(
           selected: isSelected,
@@ -383,21 +421,66 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
           ),
           selectedColor: AppColors.primary,
           checkmarkColor: theme.colorScheme.onSecondaryContainer,
-          onSelected: (_) => _onCategorySelected(
-            category,
-            existingBudget: matchedBudget,
-          ),
+          onSelected: (_) => _onCategoryToggled(category),
         );
       }).toList(),
     );
   }
 
-  Widget _buildSuggestedAmount(ThemeData theme, NumberFormat currencyFormat) {
-    if (_selectedCategory == null) return const SizedBox.shrink();
-
-    final suggestedAsync = ref.watch(
-      suggestedBudgetProvider(_selectedCategory!.name),
+  Widget _buildIconPicker(ThemeData theme) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: theme.colorScheme.outline.withValues(alpha: 0.2),
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 6,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 1,
+        ),
+        itemCount: availableCategoryIcons.length,
+        itemBuilder: (context, index) {
+          final iconName = availableCategoryIcons[index];
+          final isSelected = _budgetIcon == iconName;
+          return InkWell(
+            onTap: () => setState(() => _budgetIcon = iconName),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? AppColors.primary.withValues(alpha: 0.15)
+                    : theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(10),
+                border: isSelected
+                    ? Border.all(color: AppColors.primary)
+                    : null,
+              ),
+              child: Icon(
+                getCategoryIcon(iconName),
+                size: 20,
+                color: isSelected
+                    ? AppColors.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          );
+        },
+      ),
     );
+  }
+
+  Widget _buildSuggestedAmount(ThemeData theme, NumberFormat currencyFormat) {
+    if (_selectedCategoryNames.isEmpty) return const SizedBox.shrink();
+
+    final firstCategory = _selectedCategoryNames.first;
+    final suggestedAsync = ref.watch(suggestedBudgetProvider(firstCategory));
 
     return suggestedAsync.when(
       data: (suggested) {
@@ -431,7 +514,7 @@ class _CreateBudgetSheetState extends ConsumerState<CreateBudgetSheet> {
         padding: EdgeInsets.symmetric(vertical: 16),
         child: Center(child: CircularProgressIndicator()),
       ),
-      error: (_, __) => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
     );
   }
 

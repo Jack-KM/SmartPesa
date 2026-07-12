@@ -1420,8 +1420,45 @@ class $BudgetsTable extends Budgets with TableInfo<$BudgetsTable, Budget> {
     requiredDuringInsert: false,
     defaultValue: currentDateAndTime,
   );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
   @override
-  List<GeneratedColumn> get $columns => [id, category, monthlyLimit, createdAt];
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _iconMeta = const VerificationMeta('icon');
+  @override
+  late final GeneratedColumn<String> icon = GeneratedColumn<String>(
+    'icon',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _categoriesMeta = const VerificationMeta(
+    'categories',
+  );
+  @override
+  late final GeneratedColumn<String> categories = GeneratedColumn<String>(
+    'categories',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    category,
+    monthlyLimit,
+    createdAt,
+    name,
+    icon,
+    categories,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1462,6 +1499,24 @@ class $BudgetsTable extends Budgets with TableInfo<$BudgetsTable, Budget> {
         createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
       );
     }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    }
+    if (data.containsKey('icon')) {
+      context.handle(
+        _iconMeta,
+        icon.isAcceptableOrUnknown(data['icon']!, _iconMeta),
+      );
+    }
+    if (data.containsKey('categories')) {
+      context.handle(
+        _categoriesMeta,
+        categories.isAcceptableOrUnknown(data['categories']!, _categoriesMeta),
+      );
+    }
     return context;
   }
 
@@ -1487,6 +1542,18 @@ class $BudgetsTable extends Budgets with TableInfo<$BudgetsTable, Budget> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      ),
+      icon: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}icon'],
+      ),
+      categories: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}categories'],
+      ),
     );
   }
 
@@ -1501,11 +1568,24 @@ class Budget extends DataClass implements Insertable<Budget> {
   final String category;
   final double monthlyLimit;
   final DateTime createdAt;
+
+  /// Display name (for multi-category budgets). Falls back to [category].
+  final String? name;
+
+  /// Budget icon name (Material icon key). Null => falls back to a category icon.
+  final String? icon;
+
+  /// Comma-separated category names this budget groups.
+  /// Null/empty => falls back to the single [category].
+  final String? categories;
   const Budget({
     required this.id,
     required this.category,
     required this.monthlyLimit,
     required this.createdAt,
+    this.name,
+    this.icon,
+    this.categories,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1514,6 +1594,15 @@ class Budget extends DataClass implements Insertable<Budget> {
     map['category'] = Variable<String>(category);
     map['monthly_limit'] = Variable<double>(monthlyLimit);
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || name != null) {
+      map['name'] = Variable<String>(name);
+    }
+    if (!nullToAbsent || icon != null) {
+      map['icon'] = Variable<String>(icon);
+    }
+    if (!nullToAbsent || categories != null) {
+      map['categories'] = Variable<String>(categories);
+    }
     return map;
   }
 
@@ -1523,6 +1612,11 @@ class Budget extends DataClass implements Insertable<Budget> {
       category: Value(category),
       monthlyLimit: Value(monthlyLimit),
       createdAt: Value(createdAt),
+      name: name == null && nullToAbsent ? const Value.absent() : Value(name),
+      icon: icon == null && nullToAbsent ? const Value.absent() : Value(icon),
+      categories: categories == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categories),
     );
   }
 
@@ -1536,6 +1630,9 @@ class Budget extends DataClass implements Insertable<Budget> {
       category: serializer.fromJson<String>(json['category']),
       monthlyLimit: serializer.fromJson<double>(json['monthlyLimit']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      name: serializer.fromJson<String?>(json['name']),
+      icon: serializer.fromJson<String?>(json['icon']),
+      categories: serializer.fromJson<String?>(json['categories']),
     );
   }
   @override
@@ -1546,6 +1643,9 @@ class Budget extends DataClass implements Insertable<Budget> {
       'category': serializer.toJson<String>(category),
       'monthlyLimit': serializer.toJson<double>(monthlyLimit),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'name': serializer.toJson<String?>(name),
+      'icon': serializer.toJson<String?>(icon),
+      'categories': serializer.toJson<String?>(categories),
     };
   }
 
@@ -1554,11 +1654,17 @@ class Budget extends DataClass implements Insertable<Budget> {
     String? category,
     double? monthlyLimit,
     DateTime? createdAt,
+    Value<String?> name = const Value.absent(),
+    Value<String?> icon = const Value.absent(),
+    Value<String?> categories = const Value.absent(),
   }) => Budget(
     id: id ?? this.id,
     category: category ?? this.category,
     monthlyLimit: monthlyLimit ?? this.monthlyLimit,
     createdAt: createdAt ?? this.createdAt,
+    name: name.present ? name.value : this.name,
+    icon: icon.present ? icon.value : this.icon,
+    categories: categories.present ? categories.value : this.categories,
   );
   Budget copyWithCompanion(BudgetsCompanion data) {
     return Budget(
@@ -1568,6 +1674,11 @@ class Budget extends DataClass implements Insertable<Budget> {
           ? data.monthlyLimit.value
           : this.monthlyLimit,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      name: data.name.present ? data.name.value : this.name,
+      icon: data.icon.present ? data.icon.value : this.icon,
+      categories: data.categories.present
+          ? data.categories.value
+          : this.categories,
     );
   }
 
@@ -1577,13 +1688,24 @@ class Budget extends DataClass implements Insertable<Budget> {
           ..write('id: $id, ')
           ..write('category: $category, ')
           ..write('monthlyLimit: $monthlyLimit, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('name: $name, ')
+          ..write('icon: $icon, ')
+          ..write('categories: $categories')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, category, monthlyLimit, createdAt);
+  int get hashCode => Object.hash(
+    id,
+    category,
+    monthlyLimit,
+    createdAt,
+    name,
+    icon,
+    categories,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1591,7 +1713,10 @@ class Budget extends DataClass implements Insertable<Budget> {
           other.id == this.id &&
           other.category == this.category &&
           other.monthlyLimit == this.monthlyLimit &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.name == this.name &&
+          other.icon == this.icon &&
+          other.categories == this.categories);
 }
 
 class BudgetsCompanion extends UpdateCompanion<Budget> {
@@ -1599,17 +1724,26 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
   final Value<String> category;
   final Value<double> monthlyLimit;
   final Value<DateTime> createdAt;
+  final Value<String?> name;
+  final Value<String?> icon;
+  final Value<String?> categories;
   const BudgetsCompanion({
     this.id = const Value.absent(),
     this.category = const Value.absent(),
     this.monthlyLimit = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.name = const Value.absent(),
+    this.icon = const Value.absent(),
+    this.categories = const Value.absent(),
   });
   BudgetsCompanion.insert({
     this.id = const Value.absent(),
     required String category,
     required double monthlyLimit,
     this.createdAt = const Value.absent(),
+    this.name = const Value.absent(),
+    this.icon = const Value.absent(),
+    this.categories = const Value.absent(),
   }) : category = Value(category),
        monthlyLimit = Value(monthlyLimit);
   static Insertable<Budget> custom({
@@ -1617,12 +1751,18 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
     Expression<String>? category,
     Expression<double>? monthlyLimit,
     Expression<DateTime>? createdAt,
+    Expression<String>? name,
+    Expression<String>? icon,
+    Expression<String>? categories,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (category != null) 'category': category,
       if (monthlyLimit != null) 'monthly_limit': monthlyLimit,
       if (createdAt != null) 'created_at': createdAt,
+      if (name != null) 'name': name,
+      if (icon != null) 'icon': icon,
+      if (categories != null) 'categories': categories,
     });
   }
 
@@ -1631,12 +1771,18 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
     Value<String>? category,
     Value<double>? monthlyLimit,
     Value<DateTime>? createdAt,
+    Value<String?>? name,
+    Value<String?>? icon,
+    Value<String?>? categories,
   }) {
     return BudgetsCompanion(
       id: id ?? this.id,
       category: category ?? this.category,
       monthlyLimit: monthlyLimit ?? this.monthlyLimit,
       createdAt: createdAt ?? this.createdAt,
+      name: name ?? this.name,
+      icon: icon ?? this.icon,
+      categories: categories ?? this.categories,
     );
   }
 
@@ -1655,6 +1801,15 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (icon.present) {
+      map['icon'] = Variable<String>(icon.value);
+    }
+    if (categories.present) {
+      map['categories'] = Variable<String>(categories.value);
+    }
     return map;
   }
 
@@ -1664,7 +1819,10 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
           ..write('id: $id, ')
           ..write('category: $category, ')
           ..write('monthlyLimit: $monthlyLimit, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('name: $name, ')
+          ..write('icon: $icon, ')
+          ..write('categories: $categories')
           ..write(')'))
         .toString();
   }
@@ -3130,6 +3288,9 @@ typedef $$BudgetsTableCreateCompanionBuilder =
       required String category,
       required double monthlyLimit,
       Value<DateTime> createdAt,
+      Value<String?> name,
+      Value<String?> icon,
+      Value<String?> categories,
     });
 typedef $$BudgetsTableUpdateCompanionBuilder =
     BudgetsCompanion Function({
@@ -3137,6 +3298,9 @@ typedef $$BudgetsTableUpdateCompanionBuilder =
       Value<String> category,
       Value<double> monthlyLimit,
       Value<DateTime> createdAt,
+      Value<String?> name,
+      Value<String?> icon,
+      Value<String?> categories,
     });
 
 class $$BudgetsTableFilterComposer
@@ -3165,6 +3329,21 @@ class $$BudgetsTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get icon => $composableBuilder(
+    column: $table.icon,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get categories => $composableBuilder(
+    column: $table.categories,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -3197,6 +3376,21 @@ class $$BudgetsTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get icon => $composableBuilder(
+    column: $table.icon,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get categories => $composableBuilder(
+    column: $table.categories,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BudgetsTableAnnotationComposer
@@ -3221,6 +3415,17 @@ class $$BudgetsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get icon =>
+      $composableBuilder(column: $table.icon, builder: (column) => column);
+
+  GeneratedColumn<String> get categories => $composableBuilder(
+    column: $table.categories,
+    builder: (column) => column,
+  );
 }
 
 class $$BudgetsTableTableManager
@@ -3255,11 +3460,17 @@ class $$BudgetsTableTableManager
                 Value<String> category = const Value.absent(),
                 Value<double> monthlyLimit = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<String?> name = const Value.absent(),
+                Value<String?> icon = const Value.absent(),
+                Value<String?> categories = const Value.absent(),
               }) => BudgetsCompanion(
                 id: id,
                 category: category,
                 monthlyLimit: monthlyLimit,
                 createdAt: createdAt,
+                name: name,
+                icon: icon,
+                categories: categories,
               ),
           createCompanionCallback:
               ({
@@ -3267,11 +3478,17 @@ class $$BudgetsTableTableManager
                 required String category,
                 required double monthlyLimit,
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<String?> name = const Value.absent(),
+                Value<String?> icon = const Value.absent(),
+                Value<String?> categories = const Value.absent(),
               }) => BudgetsCompanion.insert(
                 id: id,
                 category: category,
                 monthlyLimit: monthlyLimit,
                 createdAt: createdAt,
+                name: name,
+                icon: icon,
+                categories: categories,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

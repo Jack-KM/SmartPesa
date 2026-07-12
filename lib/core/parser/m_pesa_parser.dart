@@ -629,7 +629,7 @@ class MPesaParser {
 
     // "verb KshXXX" OR "KshXXX verb" (handles both long and short form)
     final pattern = RegExp(
-      '${verb}s+[Kk][Ss][Hh]\\.?s*([\\d,]+\\.?\\d{0,2})|[Kk][Ss][Hh]\\.?s*([\\d,]+\\.?\\d{0,2})\\s+${verb}',
+      '${verb}s+[Kk][Ss][Hh]\\.?s*([\\d,]+\\.?\\d{0,2})|[Kk][Ss][Hh]\\.?s*([\\d,]+\\.?\\d{0,2})\\s+$verb',
       caseSensitive: false,
     );
 

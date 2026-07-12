@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:smartpesa/core/constants/app_colors.dart';
 import 'package:smartpesa/features/budget/providers/budget_provider.dart';
 import 'package:smartpesa/core/utils/category_icons.dart';
 
 /// Displays a single budget's progress with visual indicators.
-class BudgetCard extends StatelessWidget {
+class BudgetCard extends ConsumerWidget {
   final BudgetProgress progress;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -22,11 +23,13 @@ class BudgetCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final currencyFormat = NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
     final statusColor = progress.status.color;
     final percentage = (progress.percentage / 100).clamp(0.0, 1.0);
+    final iconName = ref.watch(budgetDisplayIconProvider(progress.budget));
+    final displayName = progress.budget.displayName;
 
     return Dismissible(
       key: ValueKey('budget_${progress.budget.id}'),
@@ -93,7 +96,7 @@ class BudgetCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
-                        getCategoryIcon(progress.budget.category),
+                        getCategoryIcon(iconName),
                         color: statusColor,
                         size: 20,
                       ),
@@ -106,7 +109,7 @@ class BudgetCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            progress.budget.category,
+                            displayName,
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w600,
                             ),

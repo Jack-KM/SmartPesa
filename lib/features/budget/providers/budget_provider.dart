@@ -14,6 +14,53 @@ final budgetsProvider = StreamProvider<List<Budget>>((ref) {
   return database.select(database.budgets).watch();
 });
 
+/// Helpers for the (possibly multi-category) budget model.
+extension BudgetX on Budget {
+  /// Categories this budget groups. Falls back to the single [category].
+  List<String> get categoryList {
+    if (categories != null && categories!.trim().isNotEmpty) {
+      return categories!
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    return [category];
+  }
+
+  /// Display name: the user-set [name], or the first category as fallback.
+  String get displayName =>
+      (name != null && name!.isNotEmpty) ? name! : category;
+}
+
+/// Map of category name -> icon name (for resolving budget fallback icons).
+final categoryIconMapProvider = Provider<Map<String, String>>((ref) {
+  final categories = ref.watch(categoriesProvider).asData?.value ?? [];
+  return {for (final c in categories) c.name: c.icon};
+});
+
+/// The icon name to display for a budget: its own icon, or the first
+/// matching category's icon, or a generic fallback.
+final budgetDisplayIconProvider = Provider.family<String, Budget>((ref, budget) {
+  if (budget.icon != null && budget.icon!.isNotEmpty) return budget.icon!;
+  final iconMap = ref.watch(categoryIconMapProvider);
+  for (final cat in budget.categoryList) {
+    final icon = iconMap[cat];
+    if (icon != null && icon.isNotEmpty) return icon;
+  }
+  return 'category';
+});
+
+/// A single budget by id (reactive).
+final budgetByIdProvider = Provider.family<Budget?, int>((ref, id) {
+  final budgets = ref.watch(budgetsProvider).asData?.value ?? [];
+  try {
+    return budgets.firstWhere((b) => b.id == id);
+  } catch (_) {
+    return null;
+  }
+});
+
 /// Budget for a specific category
 final budgetByCategoryProvider =
     Provider.family<Budget?, String>((ref, category) {
@@ -23,6 +70,35 @@ final budgetByCategoryProvider =
   } catch (_) {
     return null;
   }
+});
+
+/// Transactions associated with a budget (across its categories) for the
+/// current month, sorted newest first. Keyed by budget id.
+final budgetTransactionsProvider =
+    Provider.family<List<Transaction>, int>((ref, budgetId) {
+  final budget = ref.watch(budgetByIdProvider(budgetId));
+  if (budget == null) return [];
+
+  final categories = budget.categoryList;
+  final transactionsAsync = ref.watch(transactionsProvider);
+  return transactionsAsync.maybeWhen(
+    data: (transactions) {
+      final now = DateTime.now();
+      final currentMonth = DateTime(now.year, now.month);
+      final nextMonth = DateTime(now.year, now.month + 1);
+
+      final list = transactions.where((txn) {
+        if (txn.type != 'expense') return false;
+        if (!categories.contains(txn.category)) return false;
+        return txn.timestamp.isAfter(currentMonth) &&
+            txn.timestamp.isBefore(nextMonth);
+      }).toList();
+
+      list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      return list;
+    },
+    orElse: () => [],
+  );
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -96,28 +172,24 @@ final budgetProgressProvider = Provider<List<BudgetProgress>>((ref) {
           final currentMonth = DateTime(now.year, now.month);
           final nextMonth = DateTime(now.year, now.month + 1);
 
-          // Group spending by category for current month
-          final Map<String, double> categorySpending = {};
-          final Map<String, int> categoryTxCount = {};
+          // Build progress for each budget (a budget may group several categories)
+          return budgets.map((budget) {
+            final cats = budget.categoryList;
+            double spent = 0;
+            int txCount = 0;
 
-          for (final txn in transactions) {
-            if (txn.type != 'expense') continue;
-            if (!txn.timestamp.isAfter(currentMonth) ||
-                !txn.timestamp.isBefore(nextMonth)) {
-              continue;
+            for (final txn in transactions) {
+              if (txn.type != 'expense') continue;
+              if (!txn.timestamp.isAfter(currentMonth) ||
+                  !txn.timestamp.isBefore(nextMonth)) {
+                continue;
+              }
+              if (cats.contains(txn.category)) {
+                spent += txn.amount + txn.fee;
+                txCount++;
+              }
             }
 
-            final spent = txn.amount + txn.fee;
-            categorySpending[txn.category] =
-                (categorySpending[txn.category] ?? 0) + spent;
-            categoryTxCount[txn.category] =
-                (categoryTxCount[txn.category] ?? 0) + 1;
-          }
-
-          // Build progress for each budget
-          return budgets.map((budget) {
-            final spent = categorySpending[budget.category] ?? 0;
-            final txCount = categoryTxCount[budget.category] ?? 0;
             final remaining = budget.monthlyLimit - spent;
             final percentage = budget.monthlyLimit > 0
                 ? (spent / budget.monthlyLimit) * 100
@@ -143,11 +215,11 @@ final budgetProgressProvider = Provider<List<BudgetProgress>>((ref) {
           }).toList();
         },
         loading: () => [],
-        error: (_, __) => [],
+        error: (_, _) => [],
       );
     },
     loading: () => [],
-    error: (_, __) => [],
+    error: (_, _) => [],
   );
 });
 

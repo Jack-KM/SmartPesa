@@ -9,6 +9,7 @@ import 'package:smartpesa/features/transactions/providers/transaction_provider.d
 import 'package:smartpesa/features/transactions/screens/add_transaction_screen.dart';
 import 'package:smartpesa/features/budget/widgets/budget_overview_card.dart';
 import 'package:smartpesa/features/budget/widgets/budget_insights_section.dart';
+import 'package:smartpesa/features/budget/screens/budget_detail_screen.dart';
 
 class BudgetScreen extends ConsumerWidget {
   const BudgetScreen({super.key});
@@ -59,11 +60,12 @@ class BudgetScreen extends ConsumerWidget {
                     ...budgetProgress.map((progress) => BudgetCard(
                           progress: progress,
                           daysRemaining: overview.daysRemaining,
-                          onTap: () => _showCreateBudgetSheet(
-                            context,
-                            ref,
-                            prefillCategory: progress.budget.category,
-                            existingBudget: progress.budget,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => BudgetDetailScreen(
+                                budget: progress.budget,
+                              ),
+                            ),
                           ),
                           onLongPress: () => _confirmDeleteBudget(
                             context,

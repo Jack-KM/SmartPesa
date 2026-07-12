@@ -15,7 +15,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTestingInternal(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration {
@@ -60,6 +60,23 @@ class AppDatabase extends _$AppDatabase {
 
           // Add more default categories
           await _insertAdditionalCategories();
+        }
+        if (from < 5) {
+          // Add name, icon and categories columns to budgets
+          await m.addColumn(budgets, budgets.name);
+          await m.addColumn(budgets, budgets.icon);
+          await m.addColumn(budgets, budgets.categories);
+
+          // Backfill existing single-category budgets
+          final existing = await select(budgets).get();
+          for (final budget in existing) {
+            await (update(budgets)..where((b) => b.id.equals(budget.id))).write(
+              BudgetsCompanion(
+                name: Value(budget.category),
+                categories: Value(budget.category),
+              ),
+            );
+          }
         }
       },
       beforeOpen: (details) async {

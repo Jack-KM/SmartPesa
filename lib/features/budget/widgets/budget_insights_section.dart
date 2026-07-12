@@ -5,8 +5,8 @@ import 'package:smartpesa/core/constants/app_colors.dart';
 import 'package:smartpesa/features/budget/providers/budget_provider.dart';
 
 /// Displays actionable budget insights from the provider.
-/// Automatically watches [budgetInsightsProvider].
-class BudgetInsightsSection extends ConsumerWidget {
+/// Automatically watches [budgetInsightsProvider]. Collapsible.
+class BudgetInsightsSection extends ConsumerStatefulWidget {
   final void Function(BudgetInsight insight)? onSuggestedAmountTap;
 
   const BudgetInsightsSection({
@@ -15,7 +15,15 @@ class BudgetInsightsSection extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BudgetInsightsSection> createState() =>
+      _BudgetInsightsSectionState();
+}
+
+class _BudgetInsightsSectionState extends ConsumerState<BudgetInsightsSection> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
     final insights = ref.watch(budgetInsightsProvider);
     final theme = Theme.of(context);
 
@@ -23,56 +31,83 @@ class BudgetInsightsSection extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Section header
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  Icons.lightbulb_outline_rounded,
-                  size: 16,
-                  color: AppColors.accent,
+      child: Material(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Collapsible header
+            InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: AppColors.accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.lightbulb_outline_rounded,
+                        size: 16,
+                        color: AppColors.accent,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Ways to improve',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${insights.length}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    Icon(
+                      _expanded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Text(
-                'Ways to improve',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '${insights.length}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+            ),
 
-          // Insights list
-          ...insights.map((insight) => _InsightTile(
-                insight: insight,
-                onSuggestedAmountTap: onSuggestedAmountTap,
-              )),
-        ],
+            // Insights list (only when expanded)
+            if (_expanded)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: insights
+                      .map((insight) => _InsightTile(
+                            insight: insight,
+                            onSuggestedAmountTap: widget.onSuggestedAmountTap,
+                          ))
+                      .toList(),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

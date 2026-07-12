@@ -5,7 +5,6 @@ import 'package:smartpesa/data/db/database.dart';
 import 'package:smartpesa/features/transactions/providers/transaction_provider.dart';
 import 'package:smartpesa/core/utils/category_icons.dart';
 import 'package:smartpesa/features/settings/widgets/icon_picker_sheet.dart';
-import 'package:drift/drift.dart' as drift;
 
 // ──────────────────────────────────────────────────
 // COLOR PALETTE — curated colors that look great

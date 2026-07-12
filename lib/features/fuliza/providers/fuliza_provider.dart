@@ -146,7 +146,7 @@ final fulizaSummaryProvider = FutureProvider<FulizaSummary>((ref) async {
     // Calculated charges = outstanding - (borrowed - repaid)
     // This is the "hidden" cost that accumulates
     final netDebt = allTimeBorrowed - allTimeRepaid;
-    totalCalculatedCharges = currentOutstanding! - netDebt;
+    totalCalculatedCharges = currentOutstanding - netDebt;
     if (totalCalculatedCharges < 0) totalCalculatedCharges = 0;
   }
 

@@ -47,6 +47,16 @@ class Budgets extends Table {
   TextColumn get category => text().withLength(min: 1, max: 50)();
   RealColumn get monthlyLimit => real()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  /// Display name (for multi-category budgets). Falls back to [category].
+  TextColumn get name => text().nullable()();
+
+  /// Budget icon name (Material icon key). Null => falls back to a category icon.
+  TextColumn get icon => text().nullable()();
+
+  /// Comma-separated category names this budget groups.
+  /// Null/empty => falls back to the single [category].
+  TextColumn get categories => text().nullable()();
 }
 
 /// Loans table - track money borrowed and lent
