@@ -193,6 +193,25 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         _selectedTime = TimeOfDay.fromDateTime(parsed.timestamp);
       });
 
+      // ── Auto-select Fuliza category for repayments ──
+      if (isFuliza &&
+          (parsed.type == TransactionType.fulizaRepayment ||
+              parsed.type == TransactionType.fulizaManualRepayment)) {
+        final allCategories = await ref.read(categoriesProvider.future);
+        Category? fulizaCategory;
+        for (final c in allCategories) {
+          if (c.name == 'Fuliza Repayment') {
+            fulizaCategory = c;
+            break;
+          }
+        }
+        if (fulizaCategory != null && mounted) {
+          setState(() {
+            _selectedCategoryId = fulizaCategory!.id;
+          });
+        }
+      }
+
       if (mounted) {
         _showSnackBar(
           isFuliza

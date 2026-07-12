@@ -38,6 +38,7 @@ class Categories extends Table {
   TextColumn get name => text().withLength(min: 1, max: 50)();
   TextColumn get icon => text().withLength(min: 1, max: 50)(); // Material icon name
   TextColumn get type => text().withLength(min: 1, max: 20)(); // income or expense
+  IntColumn get color => integer().nullable()(); // Color as ARGB int (e.g. 0xFF4CAF50)
 }
 
 /// Budgets table - monthly spending limits per category

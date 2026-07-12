@@ -15,7 +15,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTestingInternal(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration {
@@ -33,6 +33,9 @@ class AppDatabase extends _$AppDatabase {
 
         // Insert default categories
         await _insertDefaultCategories();
+        // Insert Fuliza + additional default categories
+        await _insertFulizaCategories();
+        await _insertAdditionalCategories();
       },
       onUpgrade: (Migrator m, int from, int to) async {
         if (from < 2) {
@@ -45,6 +48,22 @@ class AppDatabase extends _$AppDatabase {
           // Add loan-related categories
           await _insertLoanCategories();
         }
+        if (from < 4) {
+          // Add color column to categories
+          await m.addColumn(categories, categories.color);
+
+          // Update existing categories with default colors
+          await _updateExistingCategoriesWithColors();
+
+          // Add new Fuliza categories
+          await _insertFulizaCategories();
+
+          // Add more default categories
+          await _insertAdditionalCategories();
+        }
+      },
+      beforeOpen: (details) async {
+        await customStatement('PRAGMA foreign_keys = ON');
       },
     );
   }
@@ -52,39 +71,116 @@ class AppDatabase extends _$AppDatabase {
   Future<void> _insertDefaultCategories() async {
     final defaultCategories = [
       // Expense categories
-      ('Food & Dining', 'restaurant', 'expense'),
-      ('Transport', 'directions_bus', 'expense'),
-      ('Shopping', 'shopping_cart', 'expense'),
-      ('Bills & Utilities', 'receipt_long', 'expense'),
-      ('Entertainment', 'movie', 'expense'),
-      ('Healthcare', 'local_hospital', 'expense'),
-      ('Education', 'school', 'expense'),
-      ('Personal Care', 'face', 'expense'),
-      ('Other Expenses', 'more_horiz', 'expense'),
+      ('Food & Dining', 'restaurant', 'expense', 0xFF4CAF50),
+      ('Transport', 'directions_bus', 'expense', 0xFF2196F3),
+      ('Shopping', 'shopping_cart', 'expense', 0xFFE91E63),
+      ('Bills & Utilities', 'receipt_long', 'expense', 0xFFFF5722),
+      ('Entertainment', 'movie', 'expense', 0xFF673AB7),
+      ('Healthcare', 'local_hospital', 'expense', 0xFFF44336),
+      ('Education', 'school', 'expense', 0xFF3F51B5),
+      ('Personal Care', 'face', 'expense', 0xFFFF4081),
+      ('Other Expenses', 'more_horiz', 'expense', 0xFF9E9E9E),
 
       // Income categories
-      ('Salary', 'payments', 'income'),
-      ('Business', 'business', 'income'),
-      ('Gifts', 'card_giftcard', 'income'),
-      ('Other Income', 'attach_money', 'income'),
+      ('Salary', 'payments', 'income', 0xFF4CAF50),
+      ('Business', 'business', 'income', 0xFF2196F3),
+      ('Gifts', 'card_giftcard', 'income', 0xFFFFC107),
+      ('Other Income', 'attach_money', 'income', 0xFF9E9E9E),
 
       // Loan categories
-      ('Loan Given', 'arrow_upward', 'expense'),
-      ('Loan Received', 'arrow_downward', 'income'),
-      ('Loan Repayment Received', 'arrow_downward', 'income'),
-      ('Loan Repayment Made', 'arrow_upward', 'expense'),
-      ('Interest Received', 'trending_up', 'income'),
-      ('Interest Paid', 'trending_down', 'expense'),
+      ('Loan Given', 'arrow_upward', 'expense', 0xFF607D8B),
+      ('Loan Received', 'arrow_downward', 'income', 0xFF795548),
+      ('Loan Repayment Received', 'arrow_downward', 'income', 0xFF4CAF50),
+      ('Loan Repayment Made', 'arrow_upward', 'expense', 0xFFFF6F00),
+      ('Interest Received', 'trending_up', 'income', 0xFF009688),
+      ('Interest Paid', 'trending_down', 'expense', 0xFF455A64),
     ];
 
-    for (final (name, icon, type) in defaultCategories) {
+    for (final (name, icon, type, color) in defaultCategories) {
       await into(categories).insert(
         CategoriesCompanion.insert(
           name: name,
           icon: icon,
           type: type,
+          color: Value(color),
         ),
       );
+    }
+  }
+
+  Future<void> _updateExistingCategoriesWithColors() async {
+    final existingCategories = await select(categories).get();
+
+    for (final category in existingCategories) {
+      if (category.color == null) {
+        final defaultColor =
+            category.type == 'income' ? 0xFF4CAF50 : 0xFF2196F3;
+        await (update(categories)..where((c) => c.id.equals(category.id))).write(
+          CategoriesCompanion(color: Value(defaultColor)),
+        );
+      }
+    }
+  }
+
+  Future<void> _insertFulizaCategories() async {
+    final fulizaCategories = [
+      ('Fuliza Repayment', 'bolt', 'expense', 0xFFFF6F00),
+      ('Fuliza Auto-Repayment', 'flash_on', 'expense', 0xFFFF8F00),
+      ('Fuliza Access Fee', 'receipt', 'expense', 0xFFFFA000),
+    ];
+
+    for (final (name, icon, type, color) in fulizaCategories) {
+      final existing = await (select(categories)
+            ..where((c) => c.name.equals(name)))
+          .getSingleOrNull();
+
+      if (existing == null) {
+        await into(categories).insert(
+          CategoriesCompanion.insert(
+            name: name,
+            icon: icon,
+            type: type,
+            color: Value(color),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _insertAdditionalCategories() async {
+    final additionalCategories = [
+      ('Fuel', 'local_gas_station', 'expense', 0xFF795548),
+      ('Internet & Airtime', 'wifi', 'expense', 0xFF00BCD4),
+      ('Insurance', 'security', 'expense', 0xFF455A64),
+      ('Savings', 'savings', 'expense', 0xFF009688),
+      ('Investment', 'trending_up', 'expense', 0xFF4CAF50),
+      ('Rent', 'home', 'expense', 0xFF9C27B0),
+      ('Freelance', 'work', 'income', 0xFF00BCD4),
+      ('Investment Returns', 'trending_up', 'income', 0xFF673AB7),
+      ('Rental Income', 'home', 'income', 0xFF9C27B0),
+      ('Refunds', 'undo', 'income', 0xFFFF9800),
+      ('Side Hustle', 'attach_money', 'income', 0xFF4CAF50),
+      ('Loan Received', 'account_balance', 'income', 0xFF795548),
+      ('Interest Earned', 'savings', 'income', 0xFF009688),
+      ('Dining Out', 'restaurant', 'expense', 0xFFFF9800),
+      ('Gifts & Donations', 'card_giftcard', 'expense', 0xFFFFC107),
+    ];
+
+    for (final (name, icon, type, color) in additionalCategories) {
+      final existing = await (select(categories)
+            ..where((c) => c.name.equals(name)))
+          .getSingleOrNull();
+
+      if (existing == null) {
+        await into(categories).insert(
+          CategoriesCompanion.insert(
+            name: name,
+            icon: icon,
+            type: type,
+            color: Value(color),
+          ),
+        );
+      }
     }
   }
 
