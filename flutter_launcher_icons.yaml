@@ -1,13 +1,15 @@
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
-  image_path: "assets/icons/app_icon_light.png"
-  
+  # Android does not support separate dark/light launcher icons, so we use
+  # the dark icon (per fallback). The assets are opaque full icons, so they
+  # are used as the legacy + adaptive foreground.
+  image_path: "assets/icons/app_icon_dark.png"
+
   # iOS 18+ Dark and Tinted Icons
   image_path_ios_dark_transparent: "assets/icons/app_icon_dark.png"
   desaturate_tinted_to_grayscale_ios: true
 
-  # Android Adaptive Icons
-  adaptive_icon_background: "#FFFFFF"
-  adaptive_icon_foreground: "assets/icons/app_icon_light.png"
-  adaptive_icon_monochrome: "assets/icons/app_icon_dark.png"
+  # Android Adaptive Icons (background + foreground)
+  adaptive_icon_background: "#121212"
+  adaptive_icon_foreground: "assets/icons/app_icon_dark.png"
