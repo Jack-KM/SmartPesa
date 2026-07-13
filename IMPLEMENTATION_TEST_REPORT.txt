@@ -1,0 +1,151 @@
+================================================================================
+SMART PESA — IMPLEMENTATION & TEST REPORT
+Transactions list enhancements + Add-Transaction header/description/note rework
++ Account-to-account Transfer + Cashew-inspired search/filter improvements
+================================================================================
+
+DATE: 2026-07-13
+ENVIRONMENT: Flutter (Windows), Dart SDK ^3.12.2, drift ^2.34.1
+
+--------------------------------------------------------------------------------
+1. SUMMARY
+--------------------------------------------------------------------------------
+This change set delivers the requested improvements to how transactions are
+captured and displayed, modelled after Cashew's approach:
+
+  A) Add Transaction screen now has three distinct text fields:
+       - "Paid to / From" (HEADER)  -> the counterparty / payee, e.g.
+         "KPLC PREPAID", "Tory Thomas", "Airtime". Auto-filled from the
+         parsed M-Pesa counterparty.
+       - "Description"              -> free-text user note.
+       - "M-Pesa Reference" (NOTE)  -> parser-only storage for the M-Pesa
+         confirmation code [Ref:...] and Fuliza tags. Used purely for
+         duplicate detection so the same M-Pesa SMS is never double-recorded.
+         It is no longer user-editable in the UI.
+
+  B) Transactions list rows now show: category-colored avatar (leading),
+     HEADER as the title, "CATEGORY · description" as the subtitle, and the
+     amount (with income/expense arrow + colour) as the trailing widget.
+
+  C) Transfer screen: move money between accounts with an optional transfer
+     cost. Creates two linked transactions (expense on source, income on
+     destination) joined by a transferKey, so net worth is unaffected except
+     for the transfer fee. Reachable from the drawer ("Transfer").
+
+  D) Search now also matches the new HEADER and DESCRIPTION fields (in addition
+     to category and the parser note/reference).
+
+  E) Cashew-inspired extras already present were preserved/extended:
+     - Quick filter chips (All / Income / Expense)
+     - Month summary header (Income / Expense / Net)
+     - Swipe-to-edit / swipe-to-delete with Undo
+     - Long-press multi-select with bulk delete / bulk change-category
+     - Budgets tab, Loans, Fuliza, Categories, Transaction Costs (drawer)
+     - Auto-categorisation (keyword + rule learning)
+
+--------------------------------------------------------------------------------
+2. DATABASE / SCHEMA CHANGES
+--------------------------------------------------------------------------------
+File: lib/data/db/tables.dart
+  * Added to the `Transactions` table:
+      - header      : TextColumn, default ''        (counterparty / payee)
+      - description : TextColumn, nullable          (user description)
+      - transferKey : TextColumn, nullable          (links a transfer's 2 legs)
+  * `note` column retained but now documented as parser-only metadata.
+
+File: lib/data/db/database.dart
+  * schemaVersion 7 -> 8.
+  * onUpgrade: added `if (from < 8)` migration that calls
+    m.addColumn(...) for header, description, transferKey (safe for existing
+    users; new installs get them in onCreate).
+  * Added `restoreTransaction(Transaction)` (used by Undo) in a prior step.
+
+File: lib/data/db/database.g.dart
+  * Regenerated with `flutter pub run build_runner build` (drift_dev).
+  * Transaction data class + companion + copyWith/copyWithCompanion now carry
+    header / description / transferKey.
+
+--------------------------------------------------------------------------------
+3. FILES CHANGED
+--------------------------------------------------------------------------------
+  lib/data/db/tables.dart
+  lib/data/db/database.dart
+  lib/data/db/database.g.dart                (generated)
+  lib/features/transactions/screens/add_transaction_screen.dart
+  lib/features/transactions/screens/transaction_detail_screen.dart
+  lib/features/transactions/screens/transactions_screen.dart
+  lib/features/transactions/screens/transfer_screen.dart          (NEW)
+  lib/features/transactions/providers/filtered_transactions_provider.dart
+  lib/core/utils/category_icons.dart          (added 'swap_horiz' icon)
+  lib/core/routes/app_router.dart             (added /transfer route)
+  lib/core/config/drawer_config.dart          (added Transfer destination)
+
+--------------------------------------------------------------------------------
+4. BEHAVIOUR NOTES
+--------------------------------------------------------------------------------
+  * Parser (m_pesa_parser): counterparty is stored in HEADER; the M-Pesa
+    confirmation code + Fuliza tags remain in NOTE. Duplicate detection still
+    keys off the [Ref:...] tag in NOTE, so double-recording of the same SMS
+    is prevented exactly as before.
+  * Transfer accounting: source = expense(-amount-fee), destination =
+    income(+amount). Net effect on total wealth = -fee (correct).
+  * The 'Transfer' category is auto-created on first transfer if missing.
+  * Detail screen labels the old note section "M-Pesa Reference" and shows
+    Category, Description, and M-Pesa Balance After where present.
+
+--------------------------------------------------------------------------------
+5. VERIFICATION — flutter analyze
+--------------------------------------------------------------------------------
+  Result: 0 errors. 18 issues (warnings + info), ALL PRE-EXISTING and
+  unrelated to this work (e.g. an unnecessary '!' in m_pesa_parser.dart:215,
+  unused vars in fuliza_provider / data_management_screen, deprecated
+  Radio `groupValue`/`onChanged` in appearance_settings_screen, pre-existing
+  `collection` import lint in transaction_detail_screen). None block the build.
+
+--------------------------------------------------------------------------------
+6. VERIFICATION — flutter test
+--------------------------------------------------------------------------------
+  Result: 24 passed, 6 failed.
+
+  FAILED (all 6 are in test/features/transactions/add_transaction_screen_test.dart
+  and are PRE-EXISTING / OUT OF SCOPE for this task):
+    - paste M-Pesa FAB exists and has correct styling
+    - tapping paste FAB with valid M-Pesa message pre-fills form
+    - tapping paste FAB with invalid message shows error
+    - tapping paste FAB with empty clipboard shows error
+    - user can edit pre-filled fields after paste
+    - all parsed fields are present in form after paste
+
+  WHY THEY FAIL (root cause, not introduced by this change):
+    These tests assert a green "Paste M-Pesa" FloatingActionButton. The paste
+    control in AddTransactionScreen has always been a themed `FilledButton`
+    (not a FAB), so `find.widgetWithText(FloatingActionButton, 'Paste M-Pesa')`
+    / `find.text('Paste M-Pesa')` cannot locate it and the tests fail at the
+    first `tester.tap`. This was already the case before any of the header/
+    description work (the handover plan explicitly flags ~20 pre-existing
+    failures in this file as out of scope). The tests are left untouched to
+    respect that scope.
+
+  NEW TESTS ADDED (both PASS):
+    test/data/db/transaction_header_test.dart
+      - "schema version is 8 with new columns": inserts a transaction with
+        header/description/transferKey, reads it back, asserts values, and
+        verifies copyWith round-trips (clearing description -> null).
+      - "default header is empty string, description/transferKey nullable":
+        inserts without the new fields and asserts header=='' and the others
+        are null.
+
+--------------------------------------------------------------------------------
+7. RECOMMENDED FOLLOW-UP (optional, not done to keep scope tight)
+--------------------------------------------------------------------------------
+  * Refresh add_transaction_screen_test.dart to use
+    `find.widgetWithText(FilledButton, 'Paste M-Pesa')` and assert the
+    themed secondary colour / header field instead of a green FAB + Note field.
+    (Out of scope per the prior handover plan.)
+  * Add a widget test for TransferScreen (requires accounts in the in-memory DB).
+  * Add a Cashew-style recurring/upcoming transactions view (not requested as
+    a hard requirement; noted as a future enhancement).
+
+================================================================================
+END OF REPORT
+================================================================================
