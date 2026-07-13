@@ -1,8 +1,28 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import 'package:smartpesa/features/home/providers/home_providers.dart';
+
+/// A single renderable slice of the chart. Categories beyond
+/// [_CategoryChartState._maxVisibleSlices] are aggregated into a single
+/// "Others" slice so the pie and legend always stay in sync, regardless
+/// of how many raw categories exist.
+class _ChartSlice {
+  const _ChartSlice(
+    this.category,
+    this.amount, {
+    this.isOther = false,
+    this.groupedCount = 1,
+  });
+
+  final String category;
+  final double amount;
+  final bool isOther;
+  final int groupedCount;
+}
 
 class CategoryChart extends ConsumerStatefulWidget {
   const CategoryChart({super.key});
@@ -13,19 +33,20 @@ class CategoryChart extends ConsumerStatefulWidget {
 
 class _CategoryChartState extends ConsumerState<CategoryChart>
     with TickerProviderStateMixin {
-  // Animation controllers
+  // ── Tunables ──
+  static const int _maxVisibleSlices = 4; // + 1 "Others" slot
+  static const double _narrowLayoutBreakpoint = 340;
+  static const double _chartMaxHeight = 240;
+  static const double _minLabelPercentage = 6;
+
   late AnimationController _entranceController;
   late AnimationController _emptyIconController;
 
-  // Entrance animations
   late Animation<double> _chartGrow;
   late Animation<double> _centerFade;
   late Animation<double> _legendFade;
-
-  // Empty state icon pulse
   late Animation<double> _emptyPulse;
 
-  // Selected section index (null = none selected)
   int? _selectedIndex;
 
   @override
@@ -35,7 +56,6 @@ class _CategoryChartState extends ConsumerState<CategoryChart>
   }
 
   void _initAnimations() {
-    // ── Entrance: chart grows in ──
     _entranceController = AnimationController(
       duration: const Duration(milliseconds: 1200),
       vsync: this,
@@ -56,7 +76,6 @@ class _CategoryChartState extends ConsumerState<CategoryChart>
       curve: const Interval(0.3, 1.0, curve: Curves.easeOut),
     );
 
-    // ── Empty state icon pulse ──
     _emptyIconController = AnimationController(
       duration: const Duration(milliseconds: 2500),
       vsync: this,
@@ -76,59 +95,111 @@ class _CategoryChartState extends ConsumerState<CategoryChart>
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final categorySpending = ref.watch(categorySpendingProvider);
-    final theme = Theme.of(context);
+  // ──────────────────────────────────────────────────
+  // DATA PREP — group long tails into "Others" so pie & legend always match
+  // ──────────────────────────────────────────────────
 
-    if (categorySpending.isEmpty) {
-      return _buildEmptyState(theme);
+  List<_ChartSlice> _prepareSlices(List<CategorySpending> raw) {
+    final sorted = [...raw]..sort((a, b) => b.amount.compareTo(a.amount));
+
+    if (sorted.length <= _maxVisibleSlices + 1) {
+      return sorted.map((e) => _ChartSlice(e.category, e.amount)).toList();
     }
 
-    final total =
-        categorySpending.fold<double>(0, (sum, item) => sum + item.amount);
+    final visible = sorted
+        .take(_maxVisibleSlices)
+        .map((e) => _ChartSlice(e.category, e.amount))
+        .toList();
 
-    return AnimatedBuilder(
-      animation: _entranceController,
-      builder: (context, child) {
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: theme.colorScheme.outline.withValues(alpha: 0.1),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Title row
-              _buildHeader(theme, total),
-              const SizedBox(height: 16),
-              // Chart + legend
-              SizedBox(
-                height: 220,
-                child: Row(
-                  children: [
-                    // Donut chart
-                    Expanded(
-                      flex: 3,
-                      child: _buildDonutChart(categorySpending, theme, total),
-                    ),
-                    const SizedBox(width: 16),
-                    // Legend
-                    Expanded(
-                      flex: 2,
-                      child: _buildLegend(categorySpending, theme),
-                    ),
-                  ],
-                ),
+    final rest = sorted.skip(_maxVisibleSlices).toList();
+    final othersAmount = rest.fold<double>(0, (s, e) => s + e.amount);
+
+    visible.add(
+      _ChartSlice(
+        'Others',
+        othersAmount,
+        isOther: true,
+        groupedCount: rest.length,
+      ),
+    );
+
+    return visible;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rawSpending = ref.watch(categorySpendingProvider);
+    final theme = Theme.of(context);
+
+    if (rawSpending.isEmpty) return _buildEmptyState(theme);
+
+    final slices = _prepareSlices(rawSpending);
+    final total = rawSpending.fold<double>(0, (sum, item) => sum + item.amount);
+
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _entranceController,
+        builder: (context, child) {
+          return Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: theme.colorScheme.outline.withValues(alpha: 0.1),
               ),
-            ],
-          ),
-        );
-      },
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(theme, total),
+                const SizedBox(height: 16),
+                // ✅ Responsive: side-by-side on wide cards, stacked on
+                // narrow ones. This is the single biggest fix for a chart
+                // that "looks too small" — a fixed Row split always
+                // starves the donut of space on narrow screens.
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isNarrow =
+                        constraints.maxWidth < _narrowLayoutBreakpoint;
+
+                    if (isNarrow) {
+                      return Column(
+                        children: [
+                          AspectRatio(
+                            aspectRatio: 1,
+                            child: _buildDonutChart(slices, theme, total),
+                          ),
+                          const SizedBox(height: 16),
+                          _buildLegend(slices, theme, total),
+                        ],
+                      );
+                    }
+
+                    return SizedBox(
+                      height: _chartMaxHeight,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            flex: 5,
+                            child: _buildDonutChart(slices, theme, total),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            flex: 4,
+                            child: _buildLegend(slices, theme, total),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -137,8 +208,10 @@ class _CategoryChartState extends ConsumerState<CategoryChart>
   // ──────────────────────────────────────────────────
 
   Widget _buildHeader(ThemeData theme, double total) {
-    final currencyFormat =
-        NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
+    final currencyFormat = NumberFormat.currency(
+      symbol: 'KES ',
+      decimalDigits: 0,
+    );
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -161,30 +234,50 @@ class _CategoryChartState extends ConsumerState<CategoryChart>
   }
 
   // ──────────────────────────────────────────────────
-  // DONUT CHART
+  // DONUT CHART — radius is derived from real available space, not a
+  // fixed pixel value, so it always fills its container correctly on
+  // any screen size.
   // ──────────────────────────────────────────────────
 
   Widget _buildDonutChart(
-    List<CategorySpending> spending,
+    List<_ChartSlice> slices,
     ThemeData theme,
     double total,
   ) {
-    return AnimatedBuilder(
-      animation: _entranceController,
-      builder: (context, child) {
-        return PieChart(
-          PieChartData(
-            sectionsSpace: 2,
-            centerSpaceRadius: 0,
-            startDegreeOffset: -90,
-            pieTouchData: PieTouchData(
-              touchCallback: _onChartTouch,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rawSide = math.min(constraints.maxWidth, constraints.maxHeight);
+        final side = math.min(rawSide, _chartMaxHeight); // defensive clamp
+        final maxOuterRadius = side / 2;
+        final centerSpaceRadius = maxOuterRadius * 0.52;
+        final growValue = _chartGrow.value;
+        final ringThickness = (maxOuterRadius - centerSpaceRadius) * growValue;
+
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            PieChart(
+              PieChartData(
+                sectionsSpace: 2,
+                centerSpaceRadius: centerSpaceRadius,
+                startDegreeOffset: -90,
+                pieTouchData: PieTouchData(touchCallback: _onChartTouch),
+                sections: _buildSections(
+                  slices,
+                  theme,
+                  total,
+                  ringThickness,
+                  growValue,
+                ),
+              ),
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeOutCubic,
             ),
-            sections: _buildSections(spending, theme, total),
-          ),
-          // ✅ Fixed: use `duration` and `curve` instead of deprecated params
-          duration: const Duration(milliseconds: 350),
-          curve: Curves.easeOutCubic,
+            SizedBox(
+              width: centerSpaceRadius * 1.6,
+              child: _buildCenterLabel(theme, total, slices),
+            ),
+          ],
         );
       },
     );
@@ -193,139 +286,106 @@ class _CategoryChartState extends ConsumerState<CategoryChart>
   void _onChartTouch(FlTouchEvent event, PieTouchResponse? response) {
     if (!mounted) return;
 
-    // Only respond to taps, not scrolls
-    if (event is FlTapUpEvent || event is FlTapDownEvent) {
-      final touchedIndex =
-          response?.touchedSection?.touchedSectionIndex;
+    // ✅ Only react to the completed tap, not both down & up — reacting
+    // to both caused the selection to toggle on then immediately off.
+    if (event is! FlTapUpEvent) return;
 
-      setState(() {
-        if (touchedIndex != null && touchedIndex >= 0) {
-          _selectedIndex =
-              _selectedIndex == touchedIndex ? null : touchedIndex;
-        } else {
-          _selectedIndex = null;
-        }
-      });
-    }
+    final touchedIndex = response?.touchedSection?.touchedSectionIndex;
+
+    setState(() {
+      if (touchedIndex != null && touchedIndex >= 0) {
+        _selectedIndex = _selectedIndex == touchedIndex ? null : touchedIndex;
+      } else {
+        _selectedIndex = null;
+      }
+    });
   }
 
   List<PieChartSectionData> _buildSections(
-    List<CategorySpending> spending,
+    List<_ChartSlice> slices,
     ThemeData theme,
     double total,
+    double thickness,
+    double growValue,
   ) {
-    final growValue = _chartGrow.value;
-
-    return spending.asMap().entries.map((entry) {
+    return slices.asMap().entries.map((entry) {
       final index = entry.key;
       final item = entry.value;
-      final percentage = (item.amount / total) * 100;
+      final percentage = total > 0 ? (item.amount / total) * 100 : 0.0;
       final isSelected = _selectedIndex == index;
       final isAnySelected = _selectedIndex != null;
 
-      // Animate radius growing in
-      final baseRadius = 38.0 * growValue;
-      final radius = isSelected ? baseRadius + 6 : baseRadius;
-
-      // Dim unselected sections when one is selected
-      final opacity = isAnySelected && !isSelected ? 0.4 : 1.0;
-
-      // Only show percentage text when grown enough and section is big enough
-      final showTitle = growValue > 0.8 && percentage >= 5;
+      final radius = isSelected ? thickness * 1.25 : thickness;
+      final opacity = isAnySelected && !isSelected ? 0.35 : 1.0;
+      final showTitle = growValue > 0.85 && percentage >= _minLabelPercentage;
 
       return PieChartSectionData(
-        // ✅ Fixed: withOpacity → withValues(alpha:)
-        color: _getColorForIndex(index, theme).withValues(alpha: opacity),
-        value: item.amount,
+        color: _sliceColor(index, item, theme).withValues(alpha: opacity),
+        // Guard against a zero-value slice causing fl_chart render glitches.
+        value: item.amount <= 0 ? 0.0001 : item.amount,
         title: showTitle ? '${percentage.toStringAsFixed(0)}%' : '',
         radius: radius,
         titleStyle: TextStyle(
           fontSize: isSelected ? 13 : 11,
           fontWeight: FontWeight.bold,
-          // ✅ Fixed: withOpacity → withValues(alpha:)
           color: Colors.white.withValues(alpha: opacity),
-          shadows: const [
-            Shadow(blurRadius: 2, color: Colors.black26),
-          ],
+          shadows: const [Shadow(blurRadius: 2, color: Colors.black26)],
         ),
-        badgeWidget: isSelected ? _buildSectionBadge(item, theme) : null,
-        titlePositionPercentageOffset: 0.55,
+        titlePositionPercentageOffset: 0.62,
       );
     }).toList();
   }
 
-  Widget _buildSectionBadge(CategorySpending item, ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: [
-          BoxShadow(
-            // ✅ Fixed: withOpacity → withValues(alpha:)
-            color: Colors.black.withValues(alpha: 0.2),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
+  // ──────────────────────────────────────────────────
+  // CENTER LABEL — now actually rendered (previously dead code), showing
+  // the grand total or the currently selected slice.
+  // ──────────────────────────────────────────────────
+
+  Widget _buildCenterLabel(
+    ThemeData theme,
+    double total,
+    List<_ChartSlice> slices,
+  ) {
+    final currencyFormat = NumberFormat.currency(
+      symbol: 'KES ',
+      decimalDigits: 0,
+    );
+    final selected = _selectedIndex != null ? slices[_selectedIndex!] : null;
+
+    return Opacity(
+      opacity: _centerFade.value,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            selected != null ? selected.category : 'Total',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+              fontSize: 10,
+              letterSpacing: 0.4,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 2),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: FittedBox(
+              key: ValueKey(_selectedIndex),
+              fit: BoxFit.scaleDown,
+              child: Text(
+                currencyFormat.format(selected?.amount ?? total),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ),
           ),
         ],
       ),
-      child: Text(
-        item.category,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onSurface,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  // ──────────────────────────────────────────────────
-  // CENTER LABEL (total or selected category)
-  // ──────────────────────────────────────────────────
-
-  Widget _buildCenterLabel(ThemeData theme, double total) {
-    final currencyFormat =
-        NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
-
-    return AnimatedBuilder(
-      animation: _entranceController,
-      builder: (context, child) {
-        return Opacity(
-          opacity: _centerFade.value,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _selectedIndex != null ? 'Selected' : 'Total',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  // ✅ Fixed: withOpacity → withValues(alpha:)
-                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
-                  fontSize: 10,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const SizedBox(height: 2),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 250),
-                child: Text(
-                  _selectedIndex != null
-                      ? currencyFormat.format(
-                          ref
-                              .read(categorySpendingProvider)[_selectedIndex!]
-                              .amount,
-                        )
-                      : currencyFormat.format(total),
-                  key: ValueKey(_selectedIndex),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 
@@ -333,132 +393,125 @@ class _CategoryChartState extends ConsumerState<CategoryChart>
   // LEGEND
   // ──────────────────────────────────────────────────
 
-  Widget _buildLegend(List<CategorySpending> spending, ThemeData theme) {
-    return AnimatedBuilder(
-      animation: _entranceController,
-      builder: (context, child) {
-        return Opacity(
-          opacity: _legendFade.value,
-          child: Transform.translate(
-            offset: Offset(12 * (1 - _legendFade.value), 0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: spending
-                  .take(5)
-                  .toList()
-                  .asMap()
-                  .entries
-                  .map(
-                    (entry) => _buildLegendItem(
-                      theme,
-                      entry.key,
-                      entry.value,
-                      spending,
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-        );
-      },
+  Widget _buildLegend(List<_ChartSlice> slices, ThemeData theme, double total) {
+    return Opacity(
+      opacity: _legendFade.value,
+      child: Transform.translate(
+        offset: Offset(12 * (1 - _legendFade.value), 0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final entry in slices.asMap().entries)
+              _buildLegendItem(theme, entry.key, entry.value, total),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildLegendItem(
     ThemeData theme,
     int index,
-    CategorySpending item,
-    List<CategorySpending> allSpending,
+    _ChartSlice item,
+    double total,
   ) {
-    final color = _getColorForIndex(index, theme);
+    final color = _sliceColor(index, item, theme);
     final isSelected = _selectedIndex == index;
     final isAnySelected = _selectedIndex != null;
     final dimmed = isAnySelected && !isSelected;
-    final currencyFormat =
-        NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
-    final total = allSpending.fold<double>(0, (sum, e) => sum + e.amount);
+    final currencyFormat = NumberFormat.currency(
+      symbol: 'KES ',
+      decimalDigits: 0,
+    );
     final percentage = total > 0 ? (item.amount / total) * 100 : 0.0;
+    final label = item.isOther
+        ? '${item.category} (${item.groupedCount})'
+        : item.category;
 
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          _selectedIndex = isSelected ? null : index;
-        });
-      },
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 6),
-        margin: const EdgeInsets.symmetric(vertical: 1),
-        decoration: BoxDecoration(
-          // ✅ Fixed: withOpacity → withValues(alpha:)
-          color: isSelected ? color.withValues(alpha: 0.1) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          children: [
-            // Color indicator
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              width: isSelected ? 14 : 10,
-              height: isSelected ? 14 : 10,
-              decoration: BoxDecoration(
-                // ✅ Fixed: withOpacity → withValues(alpha:)
-                color: color.withValues(alpha: dimmed ? 0.35 : 1.0),
-                shape: BoxShape.circle,
+    return Semantics(
+      button: true,
+      label:
+          '$label, ${currencyFormat.format(item.amount)}, ${percentage.toStringAsFixed(0)} percent',
+      child: GestureDetector(
+        onTap: () {
+          setState(() => _selectedIndex = isSelected ? null : index);
+        },
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 6),
+          margin: const EdgeInsets.symmetric(vertical: 1),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? color.withValues(alpha: 0.1)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: isSelected ? 14 : 10,
+                height: isSelected ? 14 : 10,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: dimmed ? 0.35 : 1.0),
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            // Category info
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.category,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight:
-                          isSelected ? FontWeight.w700 : FontWeight.w500,
-                      color: dimmed
-                          // ✅ Fixed: withOpacity → withValues(alpha:)
-                          ? theme.colorScheme.onSurface.withValues(alpha: 0.35)
-                          : theme.colorScheme.onSurface,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: dimmed
+                            ? theme.colorScheme.onSurface.withValues(
+                                alpha: 0.35,
+                              )
+                            : theme.colorScheme.onSurface,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 1),
-                  Row(
-                    children: [
-                      Text(
-                        currencyFormat.format(item.amount),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: dimmed
-                              ? theme.colorScheme.onSurfaceVariant
-                                  // ✅ Fixed: withOpacity → withValues(alpha:)
-                                  .withValues(alpha: 0.3)
-                              : theme.colorScheme.onSurfaceVariant,
-                          fontSize: 10,
+                    const SizedBox(height: 1),
+                    Row(
+                      children: [
+                        Text(
+                          currencyFormat.format(item.amount),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: dimmed
+                                ? theme.colorScheme.onSurfaceVariant.withValues(
+                                    alpha: 0.3,
+                                  )
+                                : theme.colorScheme.onSurfaceVariant,
+                            fontSize: 10,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '· ${percentage.toStringAsFixed(0)}%',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          // ✅ Fixed: withOpacity → withValues(alpha:)
-                          color: dimmed ? color.withValues(alpha: 0.3) : color,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                        const SizedBox(width: 4),
+                        Text(
+                          '· ${percentage.toStringAsFixed(0)}%',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: dimmed
+                                ? color.withValues(alpha: 0.3)
+                                : color,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -468,15 +521,18 @@ class _CategoryChartState extends ConsumerState<CategoryChart>
   // COLORS
   // ──────────────────────────────────────────────────
 
-  Color _getColorForIndex(int index, ThemeData theme) {
-    final colors = [
+  Color _sliceColor(int index, _ChartSlice item, ThemeData theme) {
+    if (item.isOther) return theme.colorScheme.outlineVariant;
+
+    final palette = [
       theme.colorScheme.primary,
-      theme.colorScheme.secondary,
       theme.colorScheme.tertiary,
-      theme.colorScheme.error,
-      theme.colorScheme.primaryContainer,
+      Colors.orange,
+      Colors.purple,
+      theme.colorScheme.secondary,
+      Colors.teal,
     ];
-    return colors[index % colors.length];
+    return palette[index % palette.length];
   }
 
   // ──────────────────────────────────────────────────
@@ -484,66 +540,67 @@ class _CategoryChartState extends ConsumerState<CategoryChart>
   // ──────────────────────────────────────────────────
 
   Widget _buildEmptyState(ThemeData theme) {
-    return Container(
-      height: 280,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          // ✅ Fixed: withOpacity → withValues(alpha:)
-          color: theme.colorScheme.outline.withValues(alpha: 0.1),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 240),
+      child: Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: theme.colorScheme.outline.withValues(alpha: 0.1),
+          ),
         ),
-      ),
-      child: Center(
-        child: AnimatedBuilder(
-          animation: _emptyIconController,
-          builder: (context, child) {
-            return Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Transform.scale(
-                  scale: 0.9 + (0.1 * _emptyPulse.value),
-                  child: Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: theme.colorScheme.onSurfaceVariant.withValues(
-                        alpha: 0.06 * _emptyPulse.value,
+        child: Center(
+          child: AnimatedBuilder(
+            animation: _emptyIconController,
+            builder: (context, child) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Transform.scale(
+                    scale: 0.9 + (0.1 * _emptyPulse.value),
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: theme.colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.06 * _emptyPulse.value,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.donut_large_rounded,
+                        size: 36,
+                        color: theme.colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.3 + (0.2 * _emptyPulse.value),
+                        ),
                       ),
                     ),
-                    child: Icon(
-                      Icons.donut_large_rounded,
-                      size: 36,
-                      color: theme.colorScheme.onSurfaceVariant.withValues(
-                        alpha: 0.3 + (0.2 * _emptyPulse.value),
-                      ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'No spending data yet',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'No spending data yet',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
+                  const SizedBox(height: 8),
+                  Text(
+                    'Add transactions to see your\nspending breakdown',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.7,
+                      ),
+                      height: 1.5,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Add transactions to see your\nspending breakdown',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    // ✅ Fixed: withOpacity → withValues(alpha:)
-                    color:
-                        theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
