@@ -19,10 +19,9 @@ class LoanDetailScreen extends ConsumerWidget {
     final currencyFormat = NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
     final dateTimeFormat = DateFormat('EEE, dd MMM yyyy • HH:mm');
     final isLent = loan.direction == 'lent';
-    final totalOwed = loan.principalAmount + loan.interestAmount;
 
     final transactionsAsync = ref.watch(loanTransactionsProvider(loan.id));
-    final totalRepaidAsync = ref.watch(totalRepaidProvider(loan.id));
+    final summaryAsync = ref.watch(loanSummaryProvider(loan.id));
 
     return Scaffold(
       appBar: AppBar(
@@ -100,26 +99,39 @@ class LoanDetailScreen extends ConsumerWidget {
                       ],
                     ),
                     const Divider(height: 32),
-                    _buildDetailRow(
-                      'Principal',
-                      currencyFormat.format(loan.principalAmount),
-                      theme,
+                    summaryAsync.when(
+                      data: (summary) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildDetailRow(
+                            'Principal (disbursed)',
+                            currencyFormat.format(summary.disbursed),
+                            theme,
+                          ),
+                          const SizedBox(height: 8),
+                          _buildDetailRow(
+                            'Repaid',
+                            currencyFormat.format(summary.repaid),
+                            theme,
+                          ),
+                          const SizedBox(height: 8),
+                          _buildDetailRow(
+                            summary.overpaid > 0
+                                ? 'Overpaid — owed back'
+                                : 'Total Owed',
+                            currencyFormat.format(
+                              summary.overpaid > 0
+                                  ? summary.overpaid
+                                  : summary.outstanding,
+                            ),
+                            theme,
+                            isTotal: true,
+                          ),
+                        ],
+                      ),
+                      loading: () => const LinearProgressIndicator(),
+                      error: (_, _) => const SizedBox.shrink(),
                     ),
-                    if (loan.interestAmount > 0) ...[
-                      const SizedBox(height: 8),
-                      _buildDetailRow(
-                        'Interest',
-                        currencyFormat.format(loan.interestAmount),
-                        theme,
-                      ),
-                      const SizedBox(height: 8),
-                      _buildDetailRow(
-                        'Total Owed',
-                        currencyFormat.format(totalOwed),
-                        theme,
-                        isTotal: true,
-                      ),
-                    ],
                     const SizedBox(height: 8),
                     _buildDetailRow(
                       'Start Date',
@@ -133,10 +145,13 @@ class LoanDetailScreen extends ConsumerWidget {
             const SizedBox(height: 16),
 
             // Progress card
-            totalRepaidAsync.when(
-              data: (totalRepaid) {
-                final progress = totalOwed > 0 ? totalRepaid / totalOwed : 0.0;
-                final remaining = totalOwed - totalRepaid;
+            summaryAsync.when(
+              data: (summary) {
+                final disbursed = summary.disbursed;
+                final repaid = summary.repaid;
+                final progress = disbursed > 0 ? repaid / disbursed : 1.0;
+                final outstanding = summary.outstanding;
+                final overpaid = summary.overpaid;
 
                 return Card(
                   child: Padding(
@@ -153,13 +168,14 @@ class LoanDetailScreen extends ConsumerWidget {
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            Text(
-                              '${(progress * 100).toStringAsFixed(0)}%',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: theme.colorScheme.primary,
+                            if (!summary.isSettled)
+                              Text(
+                                '${(progress * 100).toStringAsFixed(0)}%',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  color: theme.colorScheme.primary,
+                                ),
                               ),
-                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -174,14 +190,22 @@ class LoanDetailScreen extends ConsumerWidget {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'Repaid: ${currencyFormat.format(totalRepaid)}',
+                              'Repaid: ${currencyFormat.format(repaid)}',
                               style: theme.textTheme.bodyMedium,
                             ),
-                            if (remaining > 0)
+                            if (outstanding > 0)
                               Text(
-                                'Remaining: ${currencyFormat.format(remaining)}',
+                                'Remaining: ${currencyFormat.format(outstanding)}',
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   color: theme.colorScheme.error,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              )
+                            else if (overpaid > 0)
+                              Text(
+                                'Overpaid: ${currencyFormat.format(overpaid)}',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: Colors.green,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),

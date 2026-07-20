@@ -9,6 +9,8 @@ const loanRepaymentReceivedCategory = 'Loan Repayment Received';
 const loanRepaymentMadeCategory = 'Loan Repayment Made';
 const interestReceivedCategory = 'Interest Received';
 const interestPaidCategory = 'Interest Paid';
+const overpaymentUnallocatedCategory = 'Loan Overpayment - Unallocated';
+const advancePaymentCategory = 'Advance Payment';
 
 const loanCategories = {
   loanGivenCategory,
@@ -17,13 +19,15 @@ const loanCategories = {
   loanRepaymentMadeCategory,
   interestReceivedCategory,
   interestPaidCategory,
+  overpaymentUnallocatedCategory,
+  advancePaymentCategory,
 };
 
 bool isLoanCategory(String category) => loanCategories.contains(category);
 
 String loanDirectionForCategory(String category) {
   return switch (category) {
-    loanGivenCategory || loanRepaymentReceivedCategory || interestReceivedCategory => 'lent',
+    loanGivenCategory || loanRepaymentReceivedCategory || interestReceivedCategory || overpaymentUnallocatedCategory || advancePaymentCategory => 'lent',
     _ => 'borrowed',
   };
 }
@@ -196,7 +200,9 @@ class LoansNotifier extends AsyncNotifier<List<Loan>> {
   }
 }
 
-/// Insert a repayment, splitting excess over remaining principal as interest.
+/// Insert a repayment. If the amount exceeds the remaining principal,
+/// checks if it can be allocated to expected interest. Any excess beyond
+/// expected interest is marked as unallocated for user to manually allocate.
 Future<void> _insertLoanRepayment(
   AppDatabase db,
   Loan loan,
@@ -205,14 +211,16 @@ Future<void> _insertLoanRepayment(
   int accountId,
 ) async {
   final isLent = loan.direction == 'lent';
+  final summary = await db.getLoanSummary(loan.id);
   final totalRepaid = await db.getTotalPrincipalRepaidForLoan(loan.id);
-  final remainingPrincipal = loan.principalAmount - totalRepaid;
+  final remainingPrincipal = summary.disbursed - totalRepaid;
 
   if (amount > remainingPrincipal && remainingPrincipal > 0) {
-    // Split: principal part + interest part
+    // Split the payment
     final principalPart = remainingPrincipal;
-    final interestPart = amount - remainingPrincipal;
+    final excessPart = amount - remainingPrincipal;
 
+    // Record principal repayment (completes the loan principal)
     await db.insertTransaction(
       TransactionsCompanion.insert(
         amount: principalPart,
@@ -222,29 +230,81 @@ Future<void> _insertLoanRepayment(
         timestamp: timestamp,
         accountId: accountId,
         note: Value(isLent
-            ? 'Repayment from ${loan.counterpartyName}'
-            : 'Repayment to ${loan.counterpartyName}'),
+            ? 'Repayment from ${loan.counterpartyName} (Principal completed)'
+            : 'Repayment to ${loan.counterpartyName} (Principal completed)'),
         isLoanRelated: const Value(true),
         loanId: Value(loan.id),
       ),
     );
 
-    await db.insertTransaction(
-      TransactionsCompanion.insert(
-        amount: interestPart,
-        fee: 0.0,
-        category: isLent ? 'Interest Received' : 'Interest Paid',
-        type: isLent ? 'income' : 'expense',
-        timestamp: timestamp,
-        accountId: accountId,
-        note: Value(isLent
-            ? 'Interest from ${loan.counterpartyName}'
-            : 'Interest to ${loan.counterpartyName}'),
-        isLoanRelated: const Value(true),
-        loanId: Value(loan.id),
-      ),
-    );
+    // Check if excess can be allocated to expected interest
+    final totalInterestPaid = await _getTotalInterestPaidForLoan(db, loan.id);
+    final remainingInterest = loan.interestAmount - totalInterestPaid;
+
+    if (remainingInterest > 0 && excessPart <= remainingInterest) {
+      // Excess is within expected interest - auto-allocate to interest
+      await db.insertTransaction(
+        TransactionsCompanion.insert(
+          amount: excessPart,
+          fee: 0.0,
+          category: isLent ? 'Interest Received' : 'Interest Paid',
+          type: isLent ? 'income' : 'expense',
+          timestamp: timestamp,
+          accountId: accountId,
+          note: Value(isLent
+              ? 'Interest from ${loan.counterpartyName}'
+              : 'Interest to ${loan.counterpartyName}'),
+          isLoanRelated: const Value(true),
+          loanId: Value(loan.id),
+        ),
+      );
+    } else {
+      // Overpayment: excess beyond expected interest or no interest defined
+      // Create unallocated payment for user to manually allocate
+      final overpaymentAmount = remainingInterest > 0
+          ? (excessPart - remainingInterest)  // Excess beyond expected interest
+          : excessPart;  // No interest defined, all excess is overpayment
+
+      // If there's remaining interest and excess covers it, record that first
+      if (remainingInterest > 0 && excessPart > remainingInterest) {
+        await db.insertTransaction(
+          TransactionsCompanion.insert(
+            amount: remainingInterest,
+            fee: 0.0,
+            category: isLent ? 'Interest Received' : 'Interest Paid',
+            type: isLent ? 'income' : 'expense',
+            timestamp: timestamp,
+            accountId: accountId,
+            note: Value(isLent
+                ? 'Interest from ${loan.counterpartyName}'
+                : 'Interest to ${loan.counterpartyName}'),
+            isLoanRelated: const Value(true),
+            loanId: Value(loan.id),
+          ),
+        );
+      }
+
+      // Record the overpayment as unallocated
+      await db.insertTransaction(
+        TransactionsCompanion.insert(
+          amount: overpaymentAmount,
+          fee: 0.0,
+          category: 'Loan Overpayment - Unallocated',
+          type: isLent ? 'income' : 'expense',
+          timestamp: timestamp,
+          accountId: accountId,
+          note: Value(
+            'Overpayment from ${loan.counterpartyName} - Requires allocation. '
+            'This payment exceeds the expected loan principal and interest. '
+            'Please review and allocate as: Interest, Advance Payment, Gift, or Return.',
+          ),
+          isLoanRelated: const Value(true),
+          loanId: Value(loan.id),
+        ),
+      );
+    }
   } else {
+    // Normal repayment within remaining principal
     await db.insertTransaction(
       TransactionsCompanion.insert(
         amount: amount,
@@ -263,12 +323,25 @@ Future<void> _insertLoanRepayment(
   }
 }
 
-/// Recalculate and update loan status based on total repayments.
+/// Get total interest paid for a loan (helper for overpayment detection)
+Future<double> _getTotalInterestPaidForLoan(AppDatabase db, int loanId) async {
+  final interestTransactions = await (db.select(db.transactions)
+        ..where((t) => t.loanId.equals(loanId))
+        ..where((t) => t.deletedAt.isNull())
+        ..where((t) => t.category.isIn([
+              'Interest Received',
+              'Interest Paid',
+            ])))
+      .get();
+
+  return interestTransactions.fold<double>(0.0, (sum, t) => sum + t.amount);
+}
+
+/// Recalculate and update loan status based on the derived transaction summary.
 Future<void> _refreshLoanStatus(AppDatabase db, int loanId) async {
   final loan = await db.getLoanById(loanId);
-  final totalRepaid = await db.getTotalRepaidForLoan(loanId);
-  final totalOwed = loan.principalAmount + loan.interestAmount;
-  final newStatus = totalRepaid >= totalOwed ? 'settled' : 'active';
+  final summary = await db.getLoanSummary(loanId);
+  final newStatus = summary.isSettled ? 'settled' : 'active';
   if (loan.status != newStatus) {
     await db.updateLoan(loan.copyWith(status: newStatus));
   }
@@ -287,5 +360,14 @@ final totalRepaidProvider = FutureProvider.family<double, int>(
   (ref, loanId) async {
     final db = ref.read(databaseProvider);
     return db.getTotalRepaidForLoan(loanId);
+  },
+);
+
+// Provider for the derived, transaction-accurate loan summary.
+// This is the single source of truth for loan totals (handles overpayment).
+final loanSummaryProvider = FutureProvider.family<LoanSummary, int>(
+  (ref, loanId) async {
+    final db = ref.read(databaseProvider);
+    return db.getLoanSummary(loanId);
   },
 );

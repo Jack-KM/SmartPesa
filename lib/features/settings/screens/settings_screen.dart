@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smartpesa/core/constants/app_colors.dart';
 import 'package:smartpesa/core/constants/app_strings.dart';
+import 'package:smartpesa/core/services/mpesa_auto_capture_service.dart';
 import 'package:smartpesa/features/settings/providers/user_profile_provider.dart';
 import 'package:smartpesa/features/settings/widgets/edit_profile_sheet.dart';
 import 'package:smartpesa/features/settings/screens/accounts_management_screen.dart';
 import 'package:smartpesa/features/settings/screens/appearance_settings_screen.dart';
+import 'package:smartpesa/features/settings/screens/auto_capture_settings_screen.dart';
 import 'package:smartpesa/features/settings/screens/data_management_screen.dart';
 import 'package:smartpesa/features/settings/screens/about_screen.dart';
 import 'package:smartpesa/features/settings/screens/categories_management_screen.dart';
@@ -36,6 +38,55 @@ class SettingsScreen extends ConsumerWidget {
 
               // ── Profile Section ──
               _buildProfileSection(context, ref, theme, profile),
+
+              const Divider(height: 24),
+
+              // ── M-Pesa Auto-Capture ──
+              _buildSectionHeader(context, 'M-Pesa Auto-Capture'),
+              Consumer(
+                builder: (context, ref, _) {
+                  final service = ref.watch(mpesaAutoCaptureServiceProvider);
+                  final isActive = service.isEnabled;
+                  return ListTile(
+                    leading: Icon(
+                      Icons.notifications_active_rounded,
+                      color: isActive ? AppColors.primary : null,
+                    ),
+                    title: const Text('Auto-Capture Transactions'),
+                    subtitle: Text(
+                      isActive
+                          ? 'M-Pesa transactions are saved automatically'
+                          : 'Automatically save M-Pesa transactions',
+                    ),
+                    trailing: isActive
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.success.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Active',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: AppColors.success,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          )
+                        : const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const AutoCaptureSettingsScreen(),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
 
               const Divider(height: 24),
 

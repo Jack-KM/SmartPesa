@@ -10,10 +10,13 @@ recipient/sender, transaction type, balance) instead of manual entry.
 - Local DB: Drift ORM — schema in `lib/data/db/`
 - Routing: go_router
 - Charts: fl_chart
-- Data input: Clipboard only — **no `READ_SMS`, no `RECEIVE_SMS`, no
-  NotificationListenerService.** This was a deliberate decision to avoid Play
-  Store sensitive-permission review risk. Do not suggest or implement SMS/notification
-  listening as an alternative, even if it seems more "automatic."
+- Data input: **Two modes:**
+  1. **Clipboard paste** (original) — user copies M-Pesa SMS, taps "Paste M-Pesa"
+     FAB, reviews parsed fields, then confirms.
+  2. **Notification auto-capture** (new) — Android `NotificationListenerService`
+     intercepts M-Pesa notifications and auto-saves transactions via
+     `MpesaAutoCaptureService`. User enables this in Settings → M-Pesa Auto-Capture.
+     No `READ_SMS` / `RECEIVE_SMS` permissions needed — only Notification Access.
 
 ## Core data flow
 1. User copies an M-Pesa SMS on their phone (outside the app).
@@ -131,9 +134,10 @@ simple and guided, not a blank slate):
   withdrawal, deposit, airtime, failed/malformed).
 
 ## What NOT to do
-- Do not request `READ_SMS`, `RECEIVE_SMS`, or notification-listener access —
-  clipboard-paste only.
-- Do not auto-save a parsed transaction without user confirmation.
+- Do not request `READ_SMS` or `RECEIVE_SMS` — use NotificationListenerService
+  for auto-capture and clipboard-paste for manual entry.
+- Auto-captured transactions (via notification listener) are auto-saved. Manual
+  clipboard-pasted transactions still require user confirmation before saving.
 - Do not treat transaction cost/fee as optional anywhere in the data model.
 - Do not let loan or interest events bypass the main transactions table.
 - Do not default dark mode to a dark grey surface — must be true black (AMOLED).

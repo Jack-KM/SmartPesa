@@ -313,12 +313,14 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       floating: true,
       snap: true,
       title: const Text('Transactions'),
-      leading: Builder(
-        builder: (ctx) => IconButton(
-          icon: const Icon(Icons.menu),
-          tooltip: 'Menu',
-          onPressed: () => Scaffold.of(ctx).openDrawer(),
-        ),
+      leading: IconButton(
+        icon: const Icon(Icons.menu),
+        tooltip: 'Menu',
+        onPressed: () {
+          // Use the original context from build(), not the SliverAppBar's context
+          // which doesn't have access to the Scaffold from MainScaffold
+          Scaffold.of(context).openDrawer();
+        },
       ),
       actions: [
         Badge(
@@ -669,15 +671,32 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      transaction.header.isNotEmpty
-                          ? transaction.header
-                          : transaction.category,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            transaction.header.isNotEmpty
+                                ? transaction.header
+                                : transaction.category,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if ((transaction.note ?? '').contains('[AutoCapture]')) ...[
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message: 'Auto-captured from notification',
+                            child: Icon(
+                              Icons.flash_on_rounded,
+                              size: 14,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(

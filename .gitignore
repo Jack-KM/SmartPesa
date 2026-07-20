@@ -49,3 +49,6 @@ app.*.map.json
 
 # Local source dump (not project source)
 project_source.txt
+
+# Kilo CLI local config (contains machine-local API key/router)
+kilo.json
