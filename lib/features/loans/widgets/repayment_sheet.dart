@@ -103,11 +103,10 @@ class _RepaymentSheetState extends ConsumerState<RepaymentSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accountsAsync = ref.watch(accountsProvider);
-    final totalRepaidAsync = ref.watch(totalRepaidProvider(widget.loan.id));
+    final summaryAsync = ref.watch(loanSummaryProvider(widget.loan.id));
     final dateFormat = DateFormat('EEE, dd MMM yyyy');
     final timeFormat = DateFormat('HH:mm');
     final currencyFormat = NumberFormat.currency(symbol: 'KES ', decimalDigits: 0);
-    final totalOwed = widget.loan.principalAmount + widget.loan.interestAmount;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.9,
@@ -158,9 +157,10 @@ class _RepaymentSheetState extends ConsumerState<RepaymentSheet> {
                       const SizedBox(height: 24),
 
                       // Loan summary
-                      totalRepaidAsync.when(
-                        data: (totalRepaid) {
-                          final remaining = totalOwed - totalRepaid;
+                      summaryAsync.when(
+                        data: (summary) {
+                          final remaining = summary.outstanding;
+                          final overpaid = summary.overpaid;
                           return Card(
                             color: theme.colorScheme.primaryContainer.withValues(alpha: 0.3),
                             child: Padding(
@@ -175,7 +175,7 @@ class _RepaymentSheetState extends ConsumerState<RepaymentSheet> {
                                         style: theme.textTheme.bodyMedium,
                                       ),
                                       Text(
-                                        currencyFormat.format(totalOwed),
+                                        currencyFormat.format(summary.disbursed),
                                         style: theme.textTheme.titleMedium?.copyWith(
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -191,7 +191,7 @@ class _RepaymentSheetState extends ConsumerState<RepaymentSheet> {
                                         style: theme.textTheme.bodyMedium,
                                       ),
                                       Text(
-                                        currencyFormat.format(totalRepaid),
+                                        currencyFormat.format(summary.repaid),
                                         style: theme.textTheme.bodyMedium,
                                       ),
                                     ],
@@ -201,16 +201,20 @@ class _RepaymentSheetState extends ConsumerState<RepaymentSheet> {
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
                                       Text(
-                                        'Remaining',
+                                        overpaid > 0 ? 'Overpaid' : 'Remaining',
                                         style: theme.textTheme.titleMedium?.copyWith(
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ),
                                       Text(
-                                        currencyFormat.format(remaining),
+                                        currencyFormat.format(
+                                          overpaid > 0 ? overpaid : remaining,
+                                        ),
                                         style: theme.textTheme.titleMedium?.copyWith(
                                           fontWeight: FontWeight.bold,
-                                          color: theme.colorScheme.error,
+                                          color: overpaid > 0
+                                              ? Colors.green
+                                              : theme.colorScheme.error,
                                         ),
                                       ),
                                     ],

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smartpesa/core/constants/app_strings.dart';
 import 'package:smartpesa/shared/services/local_storage_service.dart';
 import '../../domain/entities/onboarding_slide.dart';
+import '../widgets/profile_setup_slide.dart';
 
 class OnboardingPage extends ConsumerStatefulWidget {
   const OnboardingPage({super.key});
@@ -13,6 +14,7 @@ class OnboardingPage extends ConsumerStatefulWidget {
 
 class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   final PageController _pageController = PageController();
+  final GlobalKey<ProfileSetupSlideState> _profileSetupKey = GlobalKey();
   int _currentPage = 0;
 
   static const _mpesaGreen = Color(0xFF1D9E75);
@@ -36,6 +38,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     ),
   ];
 
+  // Total pages = info slides + profile setup slide
+  int get _totalPages => _slides.length + 1;
+
   @override
   void dispose() {
     _pageController.dispose();
@@ -45,7 +50,8 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isLast = _currentPage == _slides.length - 1;
+    final isLast = _currentPage == _totalPages - 1;
+    final isProfileSetup = _currentPage == _slides.length;
 
     return Scaffold(
       body: SafeArea(
@@ -71,9 +77,15 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
               child: PageView.builder(
                 controller: _pageController,
                 onPageChanged: (i) => setState(() => _currentPage = i),
-                itemCount: _slides.length,
-                itemBuilder: (context, index) =>
-                    _buildSlide(context, _slides[index]),
+                itemCount: _totalPages,
+                itemBuilder: (context, index) {
+                  if (index < _slides.length) {
+                    return _buildSlide(context, _slides[index]);
+                  } else {
+                    // Profile setup slide
+                    return ProfileSetupSlide(key: _profileSetupKey);
+                  }
+                },
               ),
             ),
 
@@ -83,7 +95,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: List.generate(
-                  _slides.length,
+                  _totalPages,
                   (i) => AnimatedContainer(
                     duration: const Duration(milliseconds: 250),
                     margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -113,9 +125,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  onPressed: () {
+                  onPressed: () async {
                     if (isLast) {
-                      _finishOnboarding(context);
+                      await _finishOnboarding(context, isProfileSetup);
                     } else {
                       _pageController.nextPage(
                         duration: const Duration(milliseconds: 300),
@@ -203,7 +215,15 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     );
   }
 
-  void _finishOnboarding(BuildContext context) async {
+  Future<void> _finishOnboarding(BuildContext context, [bool saveProfile = false]) async {
+    // If we're on the profile setup page, save the profile
+    if (saveProfile && _profileSetupKey.currentState != null) {
+      final profileState = _profileSetupKey.currentState!;
+      if (profileState.isValid) {
+        await profileState.saveProfile();
+      }
+    }
+
     await ref.read(localStorageServiceProvider).setOnboardingComplete();
     if (context.mounted) {
       Navigator.of(context).pushReplacementNamed('/dashboard');

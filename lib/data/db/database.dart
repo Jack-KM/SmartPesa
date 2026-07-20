@@ -8,6 +8,38 @@ import 'package:smartpesa/data/db/fuliza_repayments_table.dart';
 
 part 'database.g.dart';
 
+/// Derived, always-accurate summary of a loan computed from its linked
+/// transactions (the single source of truth). The stored [Loan.principalAmount]
+/// is only a seed and is never used for display.
+class LoanSummary {
+  /// Total disbursed: sum of "Loan Given" + "Loan Received" transactions.
+  final double disbursed;
+
+  /// Total repaid: principal repayments + interest + overpayment + advance.
+  final double repaid;
+
+  /// Net balance = disbursed - repaid.
+  /// Positive  => still owed by the borrower to the lender.
+  /// Negative  => overpaid; the lender now owes the borrower |balance|.
+  final double balance;
+
+  const LoanSummary({
+    required this.disbursed,
+    required this.repaid,
+    required this.balance,
+  });
+
+  /// Whether the loan is fully settled (no outstanding balance, allowing
+  /// for floating point rounding).
+  bool get isSettled => balance <= 0.005;
+
+  /// Outstanding amount still owed by the borrower (0 when overpaid).
+  double get outstanding => balance > 0 ? balance : 0.0;
+
+  /// Amount the lender owes the borrower due to overpayment (0 otherwise).
+  double get overpaid => balance < 0 ? -balance : 0.0;
+}
+
 @DriftDatabase(
   tables: [Accounts, Transactions, Categories, Budgets, Loans, FulizaRepayments, CategoryRules],
 )
@@ -268,16 +300,24 @@ class AppDatabase extends _$AppDatabase {
       ('Loan Repayment Made', 'arrow_upward', 'expense'),
       ('Interest Received', 'trending_up', 'income'),
       ('Interest Paid', 'trending_down', 'expense'),
+      ('Loan Overpayment - Unallocated', 'help_outline', 'income'),
+      ('Advance Payment', 'schedule', 'income'),
     ];
 
     for (final (name, icon, type) in loanCategories) {
-      await into(categories).insert(
-        CategoriesCompanion.insert(
-          name: name,
-          icon: icon,
-          type: type,
-        ),
-      );
+      final existing = await (select(categories)
+            ..where((c) => c.name.equals(name)))
+          .getSingleOrNull();
+
+      if (existing == null) {
+        await into(categories).insert(
+          CategoriesCompanion.insert(
+            name: name,
+            icon: icon,
+            type: type,
+          ),
+        );
+      }
     }
   }
 
@@ -490,10 +530,47 @@ class AppDatabase extends _$AppDatabase {
                 'Loan Repayment Made',
                 'Interest Received',
                 'Interest Paid',
+                'Loan Overpayment - Unallocated',
+                'Advance Payment',
               ])))
         .get();
 
     return loanTransactions.fold<double>(0.0, (sum, t) => sum + t.amount);
+  }
+
+  /// Compute a loan's summary purely from its linked transactions.
+  /// This is the single source of truth for display: it sums disbursements
+  /// ("Loan Given"/"Loan Received") and subtracts everything repaid
+  /// (repayments, interest, overpayment, advance). The resulting [LoanSummary]
+  /// correctly handles overpayment by reporting a negative balance, which the
+  /// UI interprets as the lender now owing the borrower.
+  Future<LoanSummary> getLoanSummary(int loanId) async {
+    final loanTransactions = await (select(transactions)
+          ..where((t) => t.loanId.equals(loanId))
+          ..where((t) => t.deletedAt.isNull()))
+        .get();
+
+    final disbursed = loanTransactions
+        .where((t) =>
+            t.category == 'Loan Given' || t.category == 'Loan Received')
+        .fold<double>(0.0, (sum, t) => sum + t.amount);
+
+    final repaid = loanTransactions
+        .where((t) => const {
+              'Loan Repayment Received',
+              'Loan Repayment Made',
+              'Interest Received',
+              'Interest Paid',
+              'Loan Overpayment - Unallocated',
+              'Advance Payment',
+            }.contains(t.category))
+        .fold<double>(0.0, (sum, t) => sum + t.amount);
+
+    return LoanSummary(
+      disbursed: disbursed,
+      repaid: repaid,
+      balance: disbursed - repaid,
+    );
   }
 
   Future<double> getTotalPrincipalRepaidForLoan(int loanId) async {

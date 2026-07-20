@@ -800,14 +800,27 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
             );
       } else {
         final loan = await database.getLoanById(loanId);
-        await database.updateLoan(
-          loan.copyWith(
-            counterpartyName: counterparty,
-            principalAmount: amount,
-            direction: direction,
-            startDate: timestamp,
-          ),
-        );
+        // Display totals are now derived from linked transactions, so the
+        // stored principal is only a seed and must not be overwritten. Keep
+        // the loan's start date as the oldest linked transaction's date.
+        final linkedTxs = await database.getLoanTransactions(loanId);
+        final oldestDate = linkedTxs.isEmpty
+            ? loan.startDate
+            : linkedTxs
+                .map((t) => t.timestamp)
+                .reduce((a, b) => a.isBefore(b) ? a : b);
+        final newStartDate = oldestDate.isBefore(loan.startDate)
+            ? oldestDate
+            : loan.startDate;
+        if (newStartDate != loan.startDate ||
+            counterparty != loan.counterpartyName) {
+          await database.updateLoan(
+            loan.copyWith(
+              counterpartyName: counterparty,
+              startDate: newStartDate,
+            ),
+          );
+        }
       }
 
       await _upsertTransaction(

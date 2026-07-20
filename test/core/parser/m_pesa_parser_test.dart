@@ -228,6 +228,25 @@ void main() {
       });
     });
 
+    group('Buy Goods', () {
+      test('buy goods with merchant name', () {
+        const message =
+            'UGJQX06L8X Confirmed. Ksh20.00 paid to DORCAS WANJIKU GATHINJI. on '
+            '19/7/26 at 8:11 PM.New M-PESA balance is Ksh337.49. Transaction cost, '
+            'Ksh0.00. Amount you can transact within the day is 499,980.00. Download '
+            'My OneApp on https://saf.cx/lPKcC';
+
+        final t = MPesaParser.parse(message).transaction!;
+        expect(t.type, equals(TransactionType.buyGoods));
+        expect(t.amount, equals(20.00));
+        expect(t.fee, equals(0.00));
+        expect(t.balance, equals(337.49));
+        expect(t.counterparty, equals('DORCAS WANJIKU GATHINJI'));
+        expect(t.confirmationCode, equals('UGJQX06L8X'));
+        expect(t.dailyLimitRemaining, equals(499980.00));
+      });
+    });
+
     group('Receive Money', () {
       test('received from a person', () {
         const message =

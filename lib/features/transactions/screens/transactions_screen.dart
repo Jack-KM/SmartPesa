@@ -313,12 +313,14 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       floating: true,
       snap: true,
       title: const Text('Transactions'),
-      leading: Builder(
-        builder: (ctx) => IconButton(
-          icon: const Icon(Icons.menu),
-          tooltip: 'Menu',
-          onPressed: () => Scaffold.of(ctx).openDrawer(),
-        ),
+      leading: IconButton(
+        icon: const Icon(Icons.menu),
+        tooltip: 'Menu',
+        onPressed: () {
+          // Use the original context from build(), not the SliverAppBar's context
+          // which doesn't have access to the Scaffold from MainScaffold
+          Scaffold.of(context).openDrawer();
+        },
       ),
       actions: [
         Badge(

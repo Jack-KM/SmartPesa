@@ -75,13 +75,14 @@ class MPesaParser {
 
   static final RegExp _phoneRe = RegExp(r'0\d{2,3}[\d*]{3,}');
 
+  // More flexible date patterns to handle variations in M-Pesa messages
   static final RegExp _dateShortRe = RegExp(
-    r'on\s+(\d{1,2})/(\d{1,2})/(\d{2,4})\s+at\s+(\d{1,2}):(\d{2})\s*(am|pm)',
+    r'on\s+(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})(?:\s+at)?\s+(\d{1,2}):(\d{2})\s*(am|pm)?',
     caseSensitive: false,
   );
 
   static final RegExp _dateLongRe = RegExp(
-    r'on\s+(\d{1,2})(?:st|nd|rd|th)\s+(\w{3})\s+(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*(am|pm)',
+    r'on\s+(\d{1,2})(?:st|nd|rd|th)?\s+(\w{3,9})\s+(\d{4})(?:\s+at)?\s+(\d{1,2}):(\d{2})\s*(am|pm)?',
     caseSensitive: false,
   );
 
@@ -135,8 +136,13 @@ class MPesaParser {
       messages.map(parse).toList();
 
   /// Identify the [TransactionType] for [text], or null if unsupported.
+  ///
+  /// Checks patterns in priority order to avoid misclassification.
+  /// More specific patterns (with multiple keywords) are checked first.
   static TransactionType? _detectType(String text) {
     final lower = text.toLowerCase();
+
+    // ── Fuliza (check first - highest priority to avoid confusion with "from") ──
     if (lower.contains('fully pay your outstanding fuliza') ||
         lower.contains('from your m-pesa has been used to fully pay')) {
       return TransactionType.fulizaRepayment;
@@ -144,27 +150,55 @@ class MPesaParser {
     if (lower.contains('fuliza m-pesa amount is')) {
       return TransactionType.fulizaDraw;
     }
-    if (lower.contains('bought') && lower.contains('airtime')) {
+
+    // ── Airtime ──
+    if ((lower.contains('bought') || lower.contains('you bought')) &&
+        lower.contains('airtime')) {
       return TransactionType.airtimePurchase;
     }
+
+    // ── Withdrawals (check before deposits to prioritize "withdraw" keyword) ──
     if (lower.contains('withdraw') && lower.contains('from')) {
       return TransactionType.agentWithdrawal;
     }
-    if (lower.contains('cash to')) {
+
+    // ── Deposits (multiple patterns) ──
+    if (lower.contains('give ksh') && lower.contains('cash to')) {
       return TransactionType.agentDeposit;
     }
-    if (lower.contains('paid to')) {
-      return TransactionType.agentDeposit;
+
+    // ── Buy Goods vs Agent Deposit (both use "paid to") ──
+    if (lower.contains('paid to') && !lower.contains('sent to')) {
+      // Buy Goods: "paid to MERCHANT NAME." (simple name, period)
+      // Agent Deposit: "paid to AGENT, TILL via My OneApp" (has comma AND via My OneApp)
+      // Check for comma within the counterparty clause (before " on" date marker)
+      final paidToPos = lower.indexOf('paid to');
+      final onDatePos = lower.indexOf(' on ', paidToPos);
+      final endPos = onDatePos > 0 ? onDatePos : lower.length;
+      final paidToClause = lower.substring(paidToPos, endPos);
+
+      if (lower.contains('via my oneapp') && paidToClause.contains(',')) {
+        return TransactionType.agentDeposit;
+      }
+      return TransactionType.buyGoods;
     }
+
+    // ── PayBill (more specific than send money) ──
     if (lower.contains('sent to') && lower.contains('for account')) {
       return TransactionType.payBill;
     }
+
+    // ── Send Money (generic send) ──
     if (lower.contains('sent to')) {
       return TransactionType.sendMoney;
     }
-    if (lower.contains('received')) {
+
+    // ── Receive Money (checked last - very generic keyword) ──
+    if (lower.contains('you have received') ||
+        (lower.contains('received') && lower.contains('ksh'))) {
       return TransactionType.receiveMoney;
     }
+
     return null;
   }
 
@@ -191,6 +225,11 @@ class MPesaParser {
       case TransactionType.payBill:
         counterparty = _extractBetween(text, 'sent to ', ' for account');
         accountNumber = _extractAccount(text);
+      case TransactionType.buyGoods:
+        // Buy Goods uses "paid to MERCHANT" pattern
+        final r = _extractPaidTo(text);
+        counterparty = r.name;
+        tillNumber = r.till;
       case TransactionType.agentDeposit:
         if (text.toLowerCase().contains('paid to')) {
           final r = _extractPaidTo(text);
@@ -297,8 +336,11 @@ class MPesaParser {
     final start = text.toLowerCase().indexOf(marker) + marker.length;
     if (start < marker.length) return null;
     final rest = text.substring(start);
-    final endMatch =
-        RegExp(r'(?:\s+0\d{2,3}[\d*]{3,}|,\s*\d| on\s)').firstMatch(rest);
+    // Stop at: phone number, comma followed by digit/space, " for account", " on " (date marker), " via "
+    final endMatch = RegExp(
+      r'(?:\s+0\d{2,3}[\d*]{3,}|,\s*[\d\s]| for account| on \d| via )',
+      caseSensitive: false,
+    ).firstMatch(rest);
     final end = endMatch?.start ?? rest.length;
     return rest.substring(0, end);
   }
@@ -308,9 +350,12 @@ class MPesaParser {
     final start = text.toLowerCase().indexOf(marker) + marker.length;
     if (start < marker.length) return null;
     final rest = text.substring(start);
-    // Stop at the date marker (" on DD/MM/YY at HH:MM").
-    final endMatch =
-        RegExp(r'\s+on\s+\d', caseSensitive: false).firstMatch(rest);
+    // Stop at the date marker (" on DD/MM/YY at HH:MM" or " on 1st Jan 2024").
+    // For receive messages, phone numbers are typically part of the counterparty string
+    final endMatch = RegExp(
+      r'\s+on\s+\d',
+      caseSensitive: false,
+    ).firstMatch(rest);
     final end = endMatch?.start ?? rest.length;
     return _clean(rest.substring(0, end));
   }
@@ -346,12 +391,27 @@ class MPesaParser {
     const marker = 'paid to ';
     final start = text.toLowerCase().indexOf(marker) + marker.length;
     final rest = text.substring(start);
+
+    // Find boundaries: period or " on" date marker
+    final periodPos = rest.indexOf('.');
+    final onDatePos = rest.toLowerCase().indexOf(' on ');
+
+    // Determine the end of the counterparty clause
+    final clauseEnd = [periodPos, onDatePos]
+        .where((p) => p > 0)
+        .fold<int?>(null, (min, p) => min == null || p < min ? p : min) ?? rest.length;
+
+    // Check for comma within the counterparty clause (agent deposit with till)
     final comma = rest.indexOf(',');
-    if (comma < 0) return (name: _clean(rest), till: null);
-    final name = rest.substring(0, comma);
-    final tillMatch =
-        RegExp(r'(\d{4,8})').firstMatch(rest.substring(comma + 1));
-    return (name: _clean(name), till: tillMatch?.group(1));
+    if (comma > 0 && comma < clauseEnd) {
+      final name = rest.substring(0, comma);
+      final tillMatch =
+          RegExp(r'(\d{4,8})').firstMatch(rest.substring(comma + 1));
+      return (name: _clean(name), till: tillMatch?.group(1));
+    }
+
+    // No comma in clause - extract name up to period or date marker
+    return (name: _clean(rest.substring(0, clauseEnd)), till: null);
   }
 
   static String? _clean(String? value) {
@@ -369,13 +429,15 @@ class MPesaParser {
         yearStr: short.group(3)!,
         hour: int.parse(short.group(4)!),
         minute: int.parse(short.group(5)!),
-        period: short.group(6)!.toUpperCase(),
+        period: short.group(6)?.toUpperCase(),
       );
     }
 
     final long = _dateLongRe.firstMatch(text);
     if (long != null) {
-      final monthNum = _months[long.group(2)!.toLowerCase()];
+      final monthStr = long.group(2)!.toLowerCase();
+      // Try to match first 3 chars for abbreviated months, or full name
+      final monthNum = _months[monthStr.substring(0, 3.clamp(0, monthStr.length))];
       if (monthNum != null) {
         return _buildDateTime(
           day: int.parse(long.group(1)!),
@@ -383,7 +445,7 @@ class MPesaParser {
           yearStr: long.group(3)!,
           hour: int.parse(long.group(4)!),
           minute: int.parse(long.group(5)!),
-          period: long.group(6)!.toUpperCase(),
+          period: long.group(6)?.toUpperCase(),
         );
       }
     }
@@ -397,15 +459,18 @@ class MPesaParser {
     required String yearStr,
     required int hour,
     required int minute,
-    required String period,
+    String? period,
   }) {
     var h = hour;
     final year = yearStr.length == 2
         ? 2000 + int.parse(yearStr)
         : int.parse(yearStr);
 
-    if (period == 'PM' && h != 12) h += 12;
-    if (period == 'AM' && h == 12) h = 0;
+    // Handle AM/PM if present, otherwise assume 24-hour format
+    if (period != null) {
+      if (period == 'PM' && h != 12) h += 12;
+      if (period == 'AM' && h == 12) h = 0;
+    }
 
     if (day < 1 || day > 31 || month < 1 || month > 12 || h > 23 || minute > 59) {
       return DateTime.now();

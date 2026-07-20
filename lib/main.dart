@@ -25,22 +25,21 @@ void main() async {
   final storage = LocalStorageService(prefs);
   final hasSeenOnboarding = storage.hasCompletedOnboarding;
 
-  runApp(ProviderScope(
-    overrides: [
-      sharedPreferencesProvider.overrideWithValue(prefs),
-      localStorageServiceProvider.overrideWithValue(storage),
-    ],
-    child: SmartPesaApp(hasSeenOnboarding: hasSeenOnboarding),
-  ));
+  runApp(
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        localStorageServiceProvider.overrideWithValue(storage),
+      ],
+      child: SmartPesaApp(hasSeenOnboarding: hasSeenOnboarding),
+    ),
+  );
 }
 
 class SmartPesaApp extends ConsumerWidget {
   final bool hasSeenOnboarding;
 
-  const SmartPesaApp({
-    super.key,
-    required this.hasSeenOnboarding,
-  });
+  const SmartPesaApp({super.key, required this.hasSeenOnboarding});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -56,8 +55,8 @@ class SmartPesaApp extends ConsumerWidget {
         initialRoute: '/splash',
         routes: {
           '/splash': (_) => SplashScreen(
-                nextRoute: hasSeenOnboarding ? '/dashboard' : '/onboarding',
-              ),
+            nextRoute: hasSeenOnboarding ? '/dashboard' : '/onboarding',
+          ),
           '/onboarding': (_) => const OnboardingPage(),
           '/dashboard': (_) => const MainScaffold(),
         },
