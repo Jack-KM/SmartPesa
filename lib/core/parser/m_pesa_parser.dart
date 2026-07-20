@@ -215,7 +215,7 @@ class MPesaParser {
         final parts = <String>[];
         if (fulizaOutstanding != null) {
           parts.add(
-            'Outstanding Fuliza: Ksh${fulizaOutstanding!.toStringAsFixed(2)}',
+            'Outstanding Fuliza: Ksh${fulizaOutstanding.toStringAsFixed(2)}',
           );
         }
         final due = _extractDueDate(text);

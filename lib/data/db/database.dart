@@ -18,7 +18,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTestingInternal(super.e);
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration {
@@ -102,6 +102,13 @@ class AppDatabase extends _$AppDatabase {
         if (from < 10) {
           // Add soft-delete (trash) support to transactions.
           await m.addColumn(transactions, transactions.deletedAt);
+        }
+        if (from < 11) {
+          // Add index on note column for faster M-Pesa ref code lookups
+          // (duplicate detection during auto-capture).
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_transactions_note ON transactions(note)',
+          );
         }
       },
       beforeOpen: (details) async {
@@ -369,6 +376,17 @@ class AppDatabase extends _$AppDatabase {
           ..limit(1))
         .get();
     return results.isNotEmpty ? results.first : null;
+  }
+
+  /// Check if a transaction with a given M-Pesa reference code exists.
+  /// Used for duplicate detection during auto-capture.
+  Future<bool> transactionExistsWithRef(String refCode) async {
+    final tag = '[Ref:$refCode]';
+    final results = await (select(transactions)
+          ..where((t) => t.note.like('%$tag%'))
+          ..limit(1))
+        .get();
+    return results.isNotEmpty;
   }
 
   // Category queries

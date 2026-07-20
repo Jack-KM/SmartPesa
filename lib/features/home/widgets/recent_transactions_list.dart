@@ -78,12 +78,31 @@ class RecentTransactionsList extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Category as title
-                Text(
-                  transaction.category,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                // Category as title with auto-capture badge
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        transaction.category,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if ((transaction.note ?? '').contains('[AutoCapture]')) ...[
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: 'Auto-captured from notification',
+                        child: Icon(
+                          Icons.flash_on_rounded,
+                          size: 14,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
 
                 // Note as subtitle (truncated)
